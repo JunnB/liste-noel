@@ -1,0 +1,514 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { AlertTriangle, ArrowUpRight, Check, Gift, Heart, Pencil, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { domainOf, errorMessage, money, parseAmount } from "@/lib/format";
+import { Avatar } from "../Avatar";
+import { Sheet } from "../Sheet";
+import { useToast } from "../Toast";
+import { WishThumb } from "../WishThumb";
+import { ListSkeleton } from "./MyList";
+import { WishForm } from "./WishForm";
+
+type EventData = NonNullable<FunctionReturnType<typeof api.events.get>>;
+type Person = EventData["people"][number];
+type TheirList = NonNullable<FunctionReturnType<typeof api.wishes.theirList>>;
+type Item = TheirList["items"][number];
+
+export function GivePanel({
+  event,
+  selected,
+  onSelect,
+  onInvite,
+}: {
+  event: EventData;
+  selected: Id<"users"> | null;
+  onSelect: (id: Id<"users">) => void;
+  onInvite: () => void;
+}) {
+  // Mes propres enfants en dernier : on vient d'abord ici pour gâter les autres.
+  const others = event.people.filter((p) => !p.isMe).sort((a, b) => Number(a.managedByMe) - Number(b.managedByMe));
+  const current = others.find((p) => p._id === selected) ?? others[0];
+
+  if (others.length === 0) {
+    return (
+      <div className="card mx-auto mt-4 max-w-xl p-8 text-center sm:p-12">
+        <Users className="mx-auto text-red" size={32} aria-hidden />
+        <h2 className="mt-6 text-4xl">Personne à gâter… pour l’instant</h2>
+        <p className="mt-3 text-muted">Invite tes proches : leurs listes apparaîtront ici, avec ce qui est déjà réservé.</p>
+        <button type="button" onClick={onInvite} className="btn btn-primary mt-8">
+          <UserPlus size={18} aria-hidden /> Inviter
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <section aria-labelledby="offrir-titre">
+      <h2 id="offrir-titre" className="sr-only">
+        Offrir aux autres
+      </h2>
+      <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" role="tablist" aria-label="Choisir une personne">
+        <div className="flex w-max gap-2">
+          {others.map((p) => {
+            const active = p._id === current._id;
+            return (
+              <button
+                key={p._id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => onSelect(p._id)}
+                className={`relative flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-4 text-left transition-colors ${active ? "text-snow" : "bg-card text-ink shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1.5px_var(--line-strong)]"}`}
+              >
+                {active && <motion.span layoutId="person-pill" className="absolute inset-0 rounded-full bg-ink" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                <span className="relative">
+                  <ProgressRing value={p.wishCount ? (p.claimedCount ?? 0) / p.wishCount : 0}>
+                    <Avatar person={p} size={34} />
+                  </ProgressRing>
+                </span>
+                <span className="relative">
+                  <span className="block text-sm font-semibold leading-tight">
+                    {p.name}
+                    {p.isChild && <span className={`ml-1.5 text-[0.7rem] font-medium ${active ? "text-gold-soft" : "text-muted"}`}>enfant</span>}
+                  </span>
+                  <span className={`tabular block text-xs ${active ? "text-snow/70" : "text-muted"}`}>
+                    {p.wishCount === 0 ? "liste vide" : `${p.claimedCount}/${p.wishCount} réservées`}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.div key={current._id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8, pointerEvents: "none", transition: { duration: 0.15 } }} transition={{ duration: 0.3 }}>
+          <TheirListView eventId={event._id} person={current} />
+        </motion.div>
+      </AnimatePresence>
+    </section>
+  );
+}
+
+function ProgressRing({ value, children }: { value: number; children: React.ReactNode }) {
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  return (
+    <span className="relative grid h-[42px] w-[42px] place-items-center">
+      <svg className="absolute inset-0 -rotate-90" viewBox="0 0 44 44" aria-hidden>
+        <circle cx="22" cy="22" r={r} fill="none" stroke="currentColor" strokeOpacity={0.12} strokeWidth="2.5" />
+        <circle cx="22" cy="22" r={r} fill="none" stroke="var(--color-gold)" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value)} style={{ transition: "stroke-dashoffset 1s var(--ease-out-expo)" }} />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+function TheirListView({ eventId, person }: { eventId: Id<"events">; person: Person }) {
+  const data = useQuery(api.wishes.theirList, { eventId, ownerId: person._id });
+  const add = useMutation(api.wishes.add);
+  const update = useMutation(api.wishes.update);
+  const remove = useMutation(api.wishes.remove);
+  const toast = useToast();
+  const [giving, setGiving] = useState<{ item: Item; mode: "solo" | "group" | "join" } | null>(null);
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const [editing, setEditing] = useState<Item | null>(null);
+
+  if (data === undefined) return <ListSkeleton />;
+  if (data === null) return <p className="mt-8 text-muted">Cette liste n’est pas disponible.</p>;
+
+  const free = data.items.filter((i) => !i.claim).length;
+
+  return (
+    <div className="mt-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h3 className="text-4xl">
+            Pour <em>{person.name}</em>
+          </h3>
+          <p className="mt-2 text-sm text-muted">
+            {data.items.length === 0
+              ? `${person.name} n’a encore rien écrit.`
+              : free === 0
+                ? "Tout est réservé. Bravo la famille !"
+                : `${free} ${free > 1 ? "envies encore libres" : "envie encore libre"}. ${person.name} ne voit pas ce qui est pris.`}
+          </p>
+        </div>
+        <button type="button" onClick={() => setSurpriseOpen(true)} className="btn btn-ghost btn-sm">
+          <Sparkles size={16} aria-hidden /> Ajouter une idée surprise
+        </button>
+      </div>
+
+      {data.items.length === 0 ? (
+        <div className="mt-8 rounded-[28px] border-2 border-dashed border-[var(--line-strong)] p-10 text-center text-muted">
+          <Gift className="mx-auto mb-4 text-ink/30" size={32} aria-hidden />
+          En attendant, tu peux glisser une <button type="button" className="font-semibold text-ink underline underline-offset-4" onClick={() => setSurpriseOpen(true)}>idée surprise</button> : {person.name} ne la verra pas.
+        </div>
+      ) : (
+        <ul className="mt-8 grid gap-4 lg:grid-cols-2">
+          <AnimatePresence initial={false}>
+            {data.items.map((item) => (
+              <motion.li key={item._id} layout initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ type: "spring", stiffness: 300, damping: 30 }}>
+                <WishCard
+                  item={item}
+                  onGive={(mode) => setGiving({ item, mode })}
+                  onEdit={() => setEditing(item)}
+                  onDelete={async () => {
+                    try {
+                      await remove({ wishId: item._id });
+                      toast("Idée surprise retirée");
+                    } catch (e) {
+                      toast(errorMessage(e), "error");
+                    }
+                  }}
+                />
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+
+      {giving && <GiveSheet key={giving.item._id + giving.mode} item={giving.item} mode={giving.mode} recipient={person.name} onClose={() => setGiving(null)} />}
+
+      <Sheet open={surpriseOpen} onClose={() => setSurpriseOpen(false)} title="Idée surprise" description={`Visible par tout le monde… sauf ${person.name}.`}>
+        <WishForm
+          submitLabel={`Ajouter à la liste de ${person.name}`}
+          showFavorite={false}
+          onSubmit={async (w) => {
+            try {
+              await add({ eventId, ownerId: person._id, ...w });
+              toast("Idée surprise ajoutée");
+              setSurpriseOpen(false);
+              return true;
+            } catch (e) {
+              toast(errorMessage(e), "error");
+              return false;
+            }
+          }}
+        />
+      </Sheet>
+      <Sheet open={editing !== null} onClose={() => setEditing(null)} title="Modifier l’idée surprise">
+        {editing && (
+          <WishForm
+            key={editing._id}
+            initial={editing}
+            showFavorite={false}
+            submitLabel="Enregistrer"
+            onSubmit={async (w) => {
+              try {
+                await update({ wishId: editing._id, ...w });
+                setEditing(null);
+                return true;
+              } catch (e) {
+                toast(errorMessage(e), "error");
+                return false;
+              }
+            }}
+          />
+        )}
+      </Sheet>
+    </div>
+  );
+}
+
+function WishCard({
+  item,
+  onGive,
+  onEdit,
+  onDelete,
+}: {
+  item: Item;
+  onGive: (mode: "solo" | "group" | "join") => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const claim = item.claim;
+  const takenByOther = claim && !claim.iParticipate && (claim.mode === "solo" || claim.remaining <= 0);
+
+  return (
+    <article className={`card relative flex h-full flex-col overflow-hidden p-6 transition-opacity ${takenByOther ? "opacity-70" : ""}`}>
+      {claim && <Ribbon done={claim.mode === "solo" || claim.remaining <= 0} />}
+      <div className="flex items-start gap-4 pr-8">
+        {item.image && <WishThumb src={item.image} size={76} />}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {item.favorite && (
+              <span className="chip bg-red-soft text-red-2">
+                <Heart size={11} className="fill-red-2" aria-hidden /> Coup de cœur
+              </span>
+            )}
+            {item.isSurprise && (
+              <span className="chip bg-gold-soft text-ink">
+                <Sparkles size={11} aria-hidden /> Surprise de {item.addedBy?.name}
+              </span>
+            )}
+          </div>
+          <h4 className={`mt-2 font-display text-2xl leading-tight ${takenByOther ? "line-through decoration-1" : ""}`}>{item.title}</h4>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+            {item.price !== undefined && <span className="tabular font-mono">≈ {money(item.price)}</span>}
+            {item.url && (
+              <a href={item.url} target="_blank" rel="noopener noreferrer" className="link-underline inline-flex items-center gap-1 text-ink">
+                {domainOf(item.url)} <ArrowUpRight size={13} aria-hidden />
+                <span className="sr-only">(nouvel onglet)</span>
+              </a>
+            )}
+          </div>
+          {item.note && <p className="mt-2 text-sm text-ink/80">{item.note}</p>}
+        </div>
+      </div>
+
+      {item.archived && (
+        <p className="mt-4 flex items-start gap-2 rounded-2xl bg-gold-soft/70 p-3 text-sm">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
+          Retirée de sa liste depuis. Vérifie avant d’acheter, ou désiste-toi.
+        </p>
+      )}
+
+      <div className="mt-auto pt-5">
+        <ClaimArea item={item} onGive={onGive} />
+        {item.canEdit && (
+          <div className="mt-3 flex gap-1 border-t border-[var(--line)] pt-3">
+            <button type="button" className="btn btn-sm text-ink/60 hover:text-ink" onClick={onEdit}>
+              <Pencil size={14} aria-hidden /> Modifier
+            </button>
+            <button type="button" className="btn btn-sm text-ink/60 hover:text-red" onClick={onDelete}>
+              <Trash2 size={14} aria-hidden /> Retirer
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function Ribbon({ done }: { done: boolean }) {
+  return (
+    <span aria-hidden className="pointer-events-none absolute -right-px -top-px h-16 w-16 overflow-hidden rounded-tr-[22px]">
+      <motion.span
+        initial={{ x: 40, y: -40 }}
+        animate={{ x: 0, y: 0 }}
+        transition={{ type: "spring", stiffness: 200, damping: 20 }}
+        className={`absolute right-[-26px] top-[14px] block h-5 w-28 rotate-45 ${done ? "bg-red" : "bg-gold"}`}
+      />
+    </span>
+  );
+}
+
+function ClaimArea({ item, onGive }: { item: Item; onGive: (mode: "solo" | "group" | "join") => void }) {
+  const claim = item.claim;
+  const setPurchased = useMutation(api.claims.setPurchased);
+  const leave = useMutation(api.claims.leave);
+  const toast = useToast();
+
+  if (!claim) {
+    if (item.archived) return null;
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="btn btn-ink" onClick={() => onGive("solo")}>
+          <Gift size={16} aria-hidden /> Je l’offre
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => onGive("group")}>
+          <Users size={16} aria-hidden /> À plusieurs
+        </button>
+      </div>
+    );
+  }
+
+  const leaveIt = async () => {
+    try {
+      await leave({ claimId: claim._id });
+      toast("C’est noté, tu t’es retiré");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  };
+
+  const purchasedToggle = claim.isBuyer && (
+    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+      <input
+        type="checkbox"
+        className="h-5 w-5 accent-[var(--color-moss)]"
+        checked={claim.purchased}
+        onChange={(e) => setPurchased({ claimId: claim._id, purchased: e.target.checked })}
+      />
+      Acheté
+    </label>
+  );
+
+  if (claim.mode === "solo") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-paper p-3 pl-4">
+        <p className="flex items-center gap-2 text-sm">
+          {claim.isBuyer ? (
+            <>
+              <Check size={16} className="text-moss" aria-hidden /> <strong>Tu l’offres</strong>
+              {claim.price !== undefined && <span className="text-muted">· {money(claim.price)}</span>}
+            </>
+          ) : (
+            <>
+              <Avatar person={claim.buyer} size={22} /> Offert par <strong>{claim.buyer.name}</strong>
+            </>
+          )}
+        </p>
+        {claim.isBuyer && (
+          <div className="flex items-center gap-3">
+            {purchasedToggle}
+            <button type="button" className="btn btn-sm text-ink/60 hover:text-red" onClick={leaveIt}>
+              Me retirer
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const price = claim.price ?? 0;
+  const pct = price > 0 ? Math.min(100, (claim.collected / price) * 100) : 0;
+  const mine = claim.shares.find((s) => s.isMe);
+
+  return (
+    <div className="rounded-2xl bg-paper p-4">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-semibold">Cadeau commun</span>
+        <span className="tabular font-mono text-muted">
+          {money(claim.collected)} / {money(price)}
+        </span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-paper-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Financement">
+        <motion.div className="h-full rounded-full bg-gold" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }} />
+      </div>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+        {claim.shares.map((s) => (
+          <li key={s._id} className="flex items-center gap-1.5">
+            <Avatar person={s.user} size={22} />
+            <span className={s.isMe ? "font-semibold" : ""}>{s.isMe ? "Toi" : s.user.name}</span>
+            <span className="tabular font-mono text-muted">{money(s.amount)}</span>
+            {s.isBuyer && <span className="chip bg-ink px-1.5 py-0 text-[0.65rem] text-snow">achète</span>}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        {claim.remaining > 0 ? <span className="text-sm text-red-2">Reste {money(claim.remaining)}</span> : <span className="flex items-center gap-1 text-sm text-moss"><Check size={15} aria-hidden /> Financé</span>}
+        <div className="flex flex-wrap items-center gap-2">
+          {purchasedToggle}
+          {mine ? (
+            <>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGive("join")}>
+                Ma part
+              </button>
+              <button type="button" className="btn btn-sm text-ink/60 hover:text-red" onClick={leaveIt}>
+                Me retirer
+              </button>
+            </>
+          ) : (
+            claim.remaining > 0 && (
+              <button type="button" className="btn btn-ink btn-sm" onClick={() => onGive("join")}>
+                Participer
+              </button>
+            )
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GiveSheet({ item, mode, recipient, onClose }: { item: Item; mode: "solo" | "group" | "join"; recipient: string; onClose: () => void }) {
+  const takeSolo = useMutation(api.claims.takeSolo);
+  const startGroup = useMutation(api.claims.startGroup);
+  const setShare = useMutation(api.claims.setShare);
+  const toast = useToast();
+  const claim = item.claim;
+  const mine = claim?.shares.find((s) => s.isMe);
+  const [price, setPrice] = useState(item.price !== undefined ? String(item.price).replace(".", ",") : "");
+  const [amount, setAmount] = useState(mine ? String(mine.amount).replace(".", ",") : "");
+  const [busy, setBusy] = useState(false);
+
+  const maxForMe = claim ? claim.remaining + (mine?.amount ?? 0) : undefined;
+  const parsedPrice = parseAmount(price);
+
+  const title = mode === "solo" ? "Je l’offre" : mode === "group" ? "Lancer un cadeau commun" : mine ? "Ma part" : "Participer";
+  const description =
+    mode === "solo"
+      ? `Tu t’occupes seul de « ${item.title} ». Les autres le verront comme réservé, ${recipient} non.`
+      : mode === "group"
+        ? `Tu achètes « ${item.title} » et les autres te remboursent leur part. On suit tout dans ta hotte.`
+        : `${claim?.buyer.name} achète « ${item.title} ». Tu lui rembourseras ta part.`;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      if (mode === "solo") {
+        await takeSolo({ wishId: item._id, price: parsedPrice });
+        toast(`« ${item.title} » est pour toi !`);
+      } else if (mode === "group") {
+        await startGroup({ wishId: item._id, price: parsedPrice ?? 0, myAmount: parseAmount(amount) ?? 0 });
+        toast("Cadeau commun lancé");
+      } else if (claim) {
+        await setShare({ claimId: claim._id, amount: parseAmount(amount) ?? 0 });
+        toast(mine ? "Ta part est mise à jour" : "Tu participes !");
+      }
+      onClose();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open onClose={onClose} title={title} description={description}>
+      <form className="grid gap-5" onSubmit={submit}>
+        {(mode === "solo" || mode === "group") && (
+          <label className="field">
+            <span>
+              Prix réel {mode === "solo" && <span className="font-normal text-muted">(facultatif, pour ton budget)</span>}
+            </span>
+            <MoneyInput value={price} onChange={setPrice} required={mode === "group"} autoFocus />
+          </label>
+        )}
+        {mode !== "solo" && (
+          <div className="field">
+            <label htmlFor="share-amount" className="text-[0.85rem] font-semibold text-ink-2">
+              Ta part
+            </label>
+            <MoneyInput id="share-amount" value={amount} onChange={setAmount} required autoFocus={mode === "join"} />
+            <div className="flex flex-wrap gap-2">
+              {mode === "group" && parsedPrice
+                ? [2, 3, 4].map((n) => (
+                    <button key={n} type="button" className="btn btn-ghost btn-sm" onClick={() => setAmount(String(Math.round((parsedPrice / n) * 100) / 100).replace(".", ","))}>
+                      1/{n} · {money(parsedPrice / n)}
+                    </button>
+                  ))
+                : null}
+              {mode === "join" && maxForMe !== undefined && maxForMe > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAmount(String(maxForMe).replace(".", ","))}>
+                  Compléter · {money(maxForMe)}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        <button className="btn btn-primary h-13 text-base" disabled={busy}>
+          {mode === "solo" ? "C’est moi qui l’offre" : mode === "group" ? "Lancer le cadeau commun" : "Valider ma part"}
+        </button>
+      </form>
+    </Sheet>
+  );
+}
+
+function MoneyInput({ value, onChange, id, required, autoFocus }: { value: string; onChange: (v: string) => void; id?: string; required?: boolean; autoFocus?: boolean }) {
+  return (
+    <div className="relative">
+      <input id={id} className="input pr-9 font-mono text-lg" value={value} onChange={(e) => onChange(e.target.value)} inputMode="decimal" placeholder="0" required={required} autoFocus={autoFocus} />
+      <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted" aria-hidden>
+        €
+      </span>
+    </div>
+  );
+}

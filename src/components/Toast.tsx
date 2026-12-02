@@ -1,89 +1,53 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useToastListener } from "@/lib/utils/toaster";
+import { AnimatePresence, motion } from "motion/react";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
 
-interface ToastProps {
-  message: string;
-  type?: "success" | "error" | "info" | "warning";
-  duration?: number;
-  onClose?: () => void;
-}
+type Tone = "success" | "error" | "info";
+type Toast = { id: number; message: string; tone: Tone };
 
-export function Toast({ message, type = "info", duration = 3000, onClose }: ToastProps) {
-  const [isVisible, setIsVisible] = useState(true);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsVisible(false);
-      onClose?.();
-    }, duration);
-
-    return () => clearTimeout(timer);
-  }, [duration, onClose]);
-
-  if (!isVisible) return null;
-
-  const bgColor = {
-    success: "bg-noel-olive text-white",
-    error: "bg-noel-pink text-white",
-    info: "bg-noel-red text-white",
-    warning: "bg-yellow-500 text-white",
-  }[type];
-
-  return (
-    <div
-      className={`fixed bottom-4 right-4 px-4 py-3 rounded-lg ${bgColor} shadow-lg animate-slide-in z-50`}
-      role="alert"
-    >
-      {message}
-    </div>
-  );
-}
-
-/**
- * Composant Toast global qui écoute les événements toast
- * À placer dans le layout principal
- */
-export function ToastContainer() {
-  const [toasts, setToasts] = useState<Array<ToastProps & { id: number }>>([]);
-
-  useEffect(() => {
-    return useToastListener((options) => {
-      const id = Date.now();
-      setToasts((prev) => [...prev, { ...options, id }]);
-    });
-  }, []);
-
-  const removeToast = (id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  };
-
-  return (
-    <div className="fixed bottom-4 right-4 z-50 space-y-2">
-      {toasts.map((toast) => (
-        <Toast
-          key={toast.id}
-          message={toast.message}
-          type={toast.type}
-          duration={toast.duration}
-          onClose={() => removeToast(toast.id)}
-        />
-      ))}
-    </div>
-  );
-}
+const ToastContext = createContext<(message: string, tone?: Tone) => void>(() => {});
 
 export function useToast() {
-  const [toast, setToast] = useState<ToastProps | null>(null);
+  return useContext(ToastContext);
+}
 
-  const showToast = (message: string, type: "success" | "error" | "info" | "warning" = "info") => {
-    setToast({ message, type });
-  };
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const next = useRef(1);
 
-  return {
-    toast,
-    showToast,
-    closeToast: () => setToast(null),
-  };
+  const push = useCallback((message: string, tone: Tone = "success") => {
+    const id = next.current++;
+    setToasts((t) => [...t.slice(-2), { id, message, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === "error" ? 6000 : 3500);
+  }, []);
+
+  return (
+    <ToastContext.Provider value={push}>
+      {children}
+      <div
+        aria-live="polite"
+        role="status"
+        className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4"
+      >
+        <AnimatePresence initial={false}>
+          {toasts.map((t) => (
+            <motion.div
+              key={t.id}
+              layout
+              initial={{ opacity: 0, y: 24, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              className={`pointer-events-auto max-w-md rounded-full px-5 py-3 text-sm font-medium shadow-[0_18px_40px_-18px_rgba(15,42,32,.6)] ${
+                t.tone === "error" ? "bg-red text-snow" : "bg-ink text-snow"
+              }`}
+            >
+              {t.message}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </ToastContext.Provider>
+  );
 }
