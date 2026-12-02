@@ -31,7 +31,8 @@ export function GivePanel({
   onSelect: (id: Id<"users">) => void;
   onInvite: () => void;
 }) {
-  const others = event.people.filter((p) => !p.isMe);
+  // Mes propres enfants en dernier : on vient d'abord ici pour gâter les autres.
+  const others = event.people.filter((p) => !p.isMe).sort((a, b) => Number(a.managedByMe) - Number(b.managedByMe));
   const current = others.find((p) => p._id === selected) ?? others[0];
 
   if (others.length === 0) {
