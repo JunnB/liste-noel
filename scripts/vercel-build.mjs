@@ -20,6 +20,18 @@ if (process.env.LEGACY_IMPORT === "1" || process.env.LEGACY_IMPORT === "dry") {
   execSync("node scripts/legacy-import.mjs", { stdio: "inherit" });
 }
 
+// Aperçus manquants (envies importées, sites mieux reconnus) : cherchés en
+// tâche de fond. Sans gravité si ça échoue.
+try {
+  const target =
+    process.env.CONVEX_DEPLOY_KEY.startsWith("preview:") && process.env.VERCEL_GIT_COMMIT_REF
+      ? ` --preview-name ${JSON.stringify(process.env.VERCEL_GIT_COMMIT_REF)}`
+      : "";
+  execSync(`npx convex run previews:backfill${target}`, { stdio: "inherit" });
+} catch {
+  console.warn("Aperçus : rattrapage non lancé.");
+}
+
 // 2. Construit Next.js avec l'URL du déploiement Convex correspondant.
 execSync(
   'npx convex deploy --codegen disable --cmd "npm run build" --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL',

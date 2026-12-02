@@ -60,7 +60,49 @@ export function findImage(html: string, base: URL): string | null {
   }
 }
 
-async function fetchPage(start: string): Promise<{ html: string; url: URL } | null> {
+/**
+ * Les grandes boutiques (Amazon, LEGO, Fnac…) bloquent les robots : leur page
+ * ne donne rien. Pour certaines, l'image produit se déduit du lien lui-même.
+ */
+export function imageFromLink(url: URL): string | null {
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  // Amazon : l'identifiant produit (ASIN) suffit pour l'image du catalogue.
+  if (/(^|\.)amazon\.[a-z.]+$/.test(host)) {
+    const asin = /\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/ASIN|o\/ASIN)\/([A-Z0-9]{10})(?=[/?#]|$)/i.exec(url.pathname)?.[1];
+    if (asin) return `https://m.media-amazon.com/images/P/${asin.toUpperCase()}.01._SCLZZZZZZZ_.jpg`;
+  }
+  // LEGO : le numéro du set est à la fin du lien ; Rebrickable en a la photo.
+  if (host === "lego.com" || host.endsWith(".lego.com")) {
+    const set = /\/product\/(?:[^/?#]*-)?(\d{4,7})(?=[/?#]|$)/i.exec(url.pathname)?.[1];
+    if (set) return `https://cdn.rebrickable.com/media/sets/${set}-1.jpg`;
+  }
+  return null;
+}
+
+/** Vérifie qu'une image déduite existe vraiment (Amazon renvoie un GIF vide sinon). */
+async function imageExists(src: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(src, { signal: controller.signal });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/") || !res.body) return false;
+    const reader = res.body.getReader();
+    let size = 0;
+    while (size < 2000) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+    }
+    await reader.cancel().catch(() => {});
+    return size >= 2000;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchPage(start: string): Promise<{ html: string | null; url: URL } | null> {
   let url = isPublicHttpUrl(start);
   for (let hop = 0; url && hop < 4; hop++) {
     const controller = new AbortController();
@@ -80,7 +122,11 @@ async function fetchPage(start: string): Promise<{ html: string; url: URL } | nu
         url = loc ? isPublicHttpUrl(new URL(loc, url).toString()) : null;
         continue;
       }
-      if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html") || !res.body) return null;
+      // Page bloquée ou pas du HTML : on garde l'adresse finale (liens courts).
+      if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html") || !res.body) {
+        await res.body?.cancel().catch(() => {});
+        return { html: null, url };
+      }
       // On ne lit que le début de la page : les balises utiles sont dans <head>.
       const reader = res.body.getReader();
       const chunks: Uint8Array[] = [];
@@ -112,8 +158,18 @@ async function fetchPage(start: string): Promise<{ html: string; url: URL } | nu
 export const fetchPreview = internalAction({
   args: { wishId: v.id("wishes"), url: v.string() },
   handler: async (ctx, { wishId, url }) => {
-    const page = await fetchPage(url);
-    const image = page ? findImage(page.html, page.url) : null;
+    const start = isPublicHttpUrl(url);
+    let image: string | null = null;
+    // D'abord ce qu'on peut déduire du lien, sans dépendre de la page.
+    const direct = start && imageFromLink(start);
+    if (direct && (await imageExists(direct))) image = direct;
+    if (!image) {
+      const page = await fetchPage(url);
+      if (page?.html) image = findImage(page.html, page.url);
+      // Lien court (amzn.eu…) : l'adresse finale peut donner l'image.
+      const guessed = !image && page && page.url.toString() !== start?.toString() ? imageFromLink(page.url) : null;
+      if (guessed && (await imageExists(guessed))) image = guessed;
+    }
     await ctx.runMutation(internal.previews.savePreview, { wishId, url, image: image ?? undefined });
   },
 });
@@ -124,6 +180,30 @@ export const savePreview = internalMutation({
     const wish = await ctx.db.get("wishes", wishId);
     // Le lien a pu changer entre-temps : on n'écrase pas un aperçu plus récent.
     if (!wish || wish.url !== url) return;
-    await ctx.db.patch("wishes", wishId, { image, previewOf: url });
+    await ctx.db.patch("wishes", wishId, { image, previewOf: url, previewVersion: PREVIEW_VERSION });
+  },
+});
+
+// À augmenter quand la recherche d'image s'améliore : les envies sans image
+// cherchées avec une version plus ancienne sont retentées.
+const PREVIEW_VERSION = 2;
+
+/**
+ * Cherche l'aperçu des envies qui n'en ont pas encore (envies importées,
+ * ou cherchées avant une amélioration). Lancé à chaque déploiement ; ne
+ * relance jamais deux fois la même version.
+ */
+export const backfill = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    let n = 0;
+    for await (const w of ctx.db.query("wishes")) {
+      if (!w.url || w.image || w.archived || (w.previewVersion ?? 1) >= PREVIEW_VERSION) continue;
+      await ctx.db.patch("wishes", w._id, { previewVersion: PREVIEW_VERSION });
+      await ctx.scheduler.runAfter(n * 400, internal.previews.fetchPreview, { wishId: w._id, url: w.url });
+      n++;
+    }
+    return n;
   },
 });
