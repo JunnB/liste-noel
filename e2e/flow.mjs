@@ -87,7 +87,7 @@ try {
   await A.page.getByRole("heading", { name: /La liste de Léo/ }).waitFor();
   await addWish(A, { title: "Un camion de pompiers", price: "35" });
   await shot(A, "06b-liste-enfant");
-  await A.page.getByRole("tab", { name: "Ma liste" }).first().click();
+  await A.page.getByRole("tablist", { name: "Quelle liste" }).getByRole("tab", { name: "Ma liste" }).click();
   await A.page.getByRole("heading", { name: "Une théière en fonte" }).waitFor();
   await A.page.getByRole("button", { name: "Inviter" }).first().click();
   const code = (await A.page.locator("dialog[open] p.font-mono").first().textContent()).trim();
@@ -165,7 +165,7 @@ try {
   }
   log("secret OK : rien ne fuite dans la liste de Junior");
   // La liste de Léo, tenue par Junior : pas de réservation visible ici non plus.
-  await A.page.getByRole("tab", { name: /Léo/ }).first().click();
+  await A.page.getByRole("tablist", { name: "Quelle liste" }).getByRole("tab", { name: /Léo/ }).click();
   await A.page.getByRole("heading", { name: "Un camion de pompiers" }).waitFor();
   const kidBody = await A.page.locator("main").innerText();
   for (const leak of ["Tu l’offres", "Offert par", "Léa"]) {
