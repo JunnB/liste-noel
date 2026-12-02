@@ -1,0 +1,76 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  users: defineTable({
+    name: v.optional(v.string()),
+    // Teinte (0-360) de la pastille d'avatar, tirée à la création.
+    hue: v.optional(v.number()),
+  }),
+
+  // Un événement = un Noël partagé (famille, amis…).
+  events: defineTable({
+    title: v.string(),
+    note: v.optional(v.string()),
+    ownerId: v.id("users"),
+    code: v.string(), // code d'invitation court, ex. "SAPIN-4K7Q"
+    date: v.number(), // jour J (timestamp ms)
+  })
+    .index("by_code", ["code"])
+    .index("by_owner", ["ownerId"]),
+
+  members: defineTable({
+    eventId: v.id("events"),
+    userId: v.id("users"),
+  })
+    .index("by_event", ["eventId"])
+    .index("by_user", ["userId"])
+    .index("by_event_user", ["eventId", "userId"]),
+
+  // Une envie dans la liste de `ownerId`. Si `addedBy` ≠ ownerId, c'est une
+  // idée surprise ajoutée par un proche : le propriétaire ne la voit jamais.
+  wishes: defineTable({
+    eventId: v.id("events"),
+    ownerId: v.id("users"),
+    addedBy: v.id("users"),
+    title: v.string(),
+    url: v.optional(v.string()),
+    price: v.optional(v.number()), // prix indicatif
+    note: v.optional(v.string()),
+    favorite: v.optional(v.boolean()),
+    // Retirée par le propriétaire alors que quelqu'un s'en occupait déjà :
+    // on la garde pour prévenir les acheteurs, le propriétaire ne la voit plus.
+    archived: v.optional(v.boolean()),
+  })
+    .index("by_event", ["eventId"])
+    .index("by_event_owner", ["eventId", "ownerId"]),
+
+  // Qui s'occupe d'une envie. Au plus un par envie. Invisible pour le
+  // propriétaire de la liste.
+  claims: defineTable({
+    wishId: v.id("wishes"),
+    eventId: v.id("events"),
+    mode: v.union(v.literal("solo"), v.literal("group")),
+    buyerId: v.id("users"), // la personne qui achète (et avance l'argent)
+    price: v.optional(v.number()), // prix réel, obligatoire en groupe
+    purchased: v.boolean(),
+  })
+    .index("by_wish", ["wishId"])
+    .index("by_event", ["eventId"])
+    .index("by_buyer", ["buyerId"]),
+
+  // Les parts d'un cadeau commun (mode "group"). La part de l'acheteur
+  // en fait partie. `settled` = remboursé à l'acheteur.
+  shares: defineTable({
+    claimId: v.id("claims"),
+    wishId: v.id("wishes"),
+    eventId: v.id("events"),
+    userId: v.id("users"),
+    amount: v.number(),
+    settled: v.boolean(),
+  })
+    .index("by_claim", ["claimId"])
+    .index("by_user", ["userId"])
+    .index("by_event", ["eventId"])
+    .index("by_claim_user", ["claimId", "userId"]),
+});

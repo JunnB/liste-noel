@@ -1,18 +1,16 @@
 import Link from "next/link";
+import { Logo } from "@/components/Logo";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-noel-cream px-4">
-      <div className="text-center card max-w-md">
-        <h2 className="text-4xl font-bold text-noel-red mb-2">404</h2>
-        <p className="text-noel-text mb-4">Page non trouvée</p>
-        <p className="text-sm text-gray-600 mb-6">
-          La page que vous cherchez n'existe pas ou a été supprimée.
-        </p>
-        <Link href="/dashboard" className="btn-primary inline-block">
-          Retour à l'accueil
-        </Link>
-      </div>
-    </div>
+    <main id="contenu" className="mx-auto flex min-h-[100svh] max-w-xl flex-col items-center justify-center px-4 text-center">
+      <Logo />
+      <p className="display-xl mt-12 italic text-red">404</p>
+      <h1 className="mt-4 text-3xl">Ce cadeau n’est pas sous le sapin.</h1>
+      <p className="mt-3 text-muted">La page que tu cherches n’existe pas, ou plus.</p>
+      <Link href="/" className="btn btn-ink mt-8">
+        Retour à l’accueil
+      </Link>
+    </main>
   );
 }

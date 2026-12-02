@@ -1,0 +1,309 @@
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import {
+  cents,
+  cleanPrice,
+  currentUserId,
+  deleteClaim,
+  deleteWish,
+  fail,
+  getPublicUser,
+  requireMember,
+  requireUser,
+} from "./lib";
+
+async function loadWishForGiver(ctx: MutationCtx, wishId: Id<"wishes">) {
+  const wish = await ctx.db.get("wishes", wishId);
+  if (!wish) fail("Cette envie n'existe plus.");
+  const { userId } = await requireMember(ctx, wish.eventId);
+  if (wish.ownerId === userId) fail("Pas de triche : tu ne peux pas t'offrir tes propres envies !");
+  if (wish.archived) fail("Cette envie a été retirée de la liste.");
+  const existing = await ctx.db
+    .query("claims")
+    .withIndex("by_wish", (q) => q.eq("wishId", wishId))
+    .first();
+  return { wish, userId, existing };
+}
+
+async function sharesOf(ctx: MutationCtx, claimId: Id<"claims">) {
+  return await ctx.db
+    .query("shares")
+    .withIndex("by_claim", (q) => q.eq("claimId", claimId))
+    .collect();
+}
+
+async function loadClaim(ctx: MutationCtx, claimId: Id<"claims">) {
+  const claim = await ctx.db.get("claims", claimId);
+  if (!claim) fail("Ce cadeau n'est plus réservé.");
+  const { userId } = await requireMember(ctx, claim.eventId);
+  return { claim, userId };
+}
+
+/** Si l'envie avait été retirée par son propriétaire et que plus personne ne s'en occupe, on la supprime. */
+async function cleanupArchived(ctx: MutationCtx, wishId: Id<"wishes">) {
+  const wish = await ctx.db.get("wishes", wishId);
+  if (wish?.archived) {
+    const still = await ctx.db
+      .query("claims")
+      .withIndex("by_wish", (q) => q.eq("wishId", wishId))
+      .first();
+    if (!still) await deleteWish(ctx, wishId);
+  }
+}
+
+/** « Je l'offre » : je m'occupe seul de ce cadeau. */
+export const takeSolo = mutation({
+  args: { wishId: v.id("wishes"), price: v.optional(v.number()) },
+  handler: async (ctx, { wishId, price }) => {
+    const { wish, userId, existing } = await loadWishForGiver(ctx, wishId);
+    if (existing) fail("Quelqu'un s'en occupe déjà.");
+    return await ctx.db.insert("claims", {
+      wishId,
+      eventId: wish.eventId,
+      mode: "solo",
+      buyerId: userId,
+      price: cleanPrice(price) ?? wish.price,
+      purchased: false,
+    });
+  },
+});
+
+/** « On se le partage » : je lance un cadeau commun et je l'achète. */
+export const startGroup = mutation({
+  args: { wishId: v.id("wishes"), price: v.number(), myAmount: v.number() },
+  handler: async (ctx, { wishId, price, myAmount }) => {
+    const { wish, userId, existing } = await loadWishForGiver(ctx, wishId);
+    if (existing) fail("Quelqu'un s'en occupe déjà. Tu peux rejoindre sa cagnotte.");
+    const total = cleanPrice(price);
+    if (!total || total <= 0) fail("Indique le prix du cadeau pour lancer le partage.");
+    const amount = cleanPrice(myAmount) ?? 0;
+    if (amount <= 0) fail("Indique ta part.");
+    if (amount > total) fail("Ta part dépasse le prix du cadeau.");
+    const claimId = await ctx.db.insert("claims", {
+      wishId,
+      eventId: wish.eventId,
+      mode: "group",
+      buyerId: userId,
+      price: total,
+      purchased: false,
+    });
+    await ctx.db.insert("shares", {
+      claimId,
+      wishId,
+      eventId: wish.eventId,
+      userId,
+      amount,
+      settled: true, // on ne se doit rien à soi-même
+    });
+    return claimId;
+  },
+});
+
+/** Rejoindre (ou modifier sa part dans) un cadeau commun. */
+export const setShare = mutation({
+  args: { claimId: v.id("claims"), amount: v.number() },
+  handler: async (ctx, { claimId, amount }) => {
+    const { claim, userId } = await loadClaim(ctx, claimId);
+    if (claim.mode !== "group") fail("Ce cadeau est offert par une seule personne.");
+    const wish = await ctx.db.get("wishes", claim.wishId);
+    if (!wish || wish.ownerId === userId) fail("Pas de triche !");
+    const value = cleanPrice(amount) ?? 0;
+    if (value <= 0) fail("Indique un montant.");
+    const shares = await sharesOf(ctx, claimId);
+    const others = cents(shares.filter((s) => s.userId !== userId).reduce((t, s) => t + s.amount, 0));
+    const left = cents((claim.price ?? 0) - others);
+    if (value > left + 0.001) {
+      fail(left > 0 ? `Il ne reste que ${left.toFixed(2).replace(".", ",")} € à financer.` : "Ce cadeau est déjà entièrement financé.");
+    }
+    const mine = shares.find((s) => s.userId === userId);
+    if (mine) {
+      await ctx.db.patch("shares", mine._id, { amount: value });
+    } else {
+      await ctx.db.insert("shares", {
+        claimId,
+        wishId: claim.wishId,
+        eventId: claim.eventId,
+        userId,
+        amount: value,
+        settled: userId === claim.buyerId,
+      });
+    }
+  },
+});
+
+/** Me retirer d'un cadeau (seul ou commun). */
+export const leave = mutation({
+  args: { claimId: v.id("claims") },
+  handler: async (ctx, { claimId }) => {
+    const { claim, userId } = await loadClaim(ctx, claimId);
+    const shares = await sharesOf(ctx, claimId);
+    const others = shares
+      .filter((s) => s.userId !== userId)
+      .sort((a, b) => a._creationTime - b._creationTime);
+    if (claim.buyerId === userId) {
+      if (claim.mode === "solo" || others.length === 0) {
+        await deleteClaim(ctx, claimId);
+        await cleanupArchived(ctx, claim.wishId);
+        return;
+      }
+      if (claim.purchased) fail("Tu as déjà acheté ce cadeau : tu ne peux plus te retirer.");
+      // Le relais passe au premier participant.
+      const next = others[0];
+      await ctx.db.patch("claims", claimId, { buyerId: next.userId });
+      for (const s of others) await ctx.db.patch("shares", s._id, { settled: s._id === next._id });
+    }
+    const mine = shares.find((s) => s.userId === userId);
+    if (mine) {
+      if (mine.settled && claim.buyerId !== userId) {
+        fail("Ta part a déjà été remboursée : vois avec l'acheteur avant de te retirer.");
+      }
+      await ctx.db.delete("shares", mine._id);
+    }
+  },
+});
+
+export const setPurchased = mutation({
+  args: { claimId: v.id("claims"), purchased: v.boolean() },
+  handler: async (ctx, { claimId, purchased }) => {
+    const { claim, userId } = await loadClaim(ctx, claimId);
+    if (claim.buyerId !== userId) fail("C'est à l'acheteur de cocher cette case.");
+    await ctx.db.patch("claims", claimId, { purchased });
+  },
+});
+
+export const setPrice = mutation({
+  args: { claimId: v.id("claims"), price: v.number() },
+  handler: async (ctx, { claimId, price }) => {
+    const { claim, userId } = await loadClaim(ctx, claimId);
+    if (claim.buyerId !== userId) fail("Seul l'acheteur peut changer le prix.");
+    const total = cleanPrice(price);
+    if (!total || total <= 0) fail("Indique un prix.");
+    if (claim.mode === "group") {
+      const collected = cents((await sharesOf(ctx, claimId)).reduce((t, s) => t + s.amount, 0));
+      if (total < collected) fail(`Les parts promises font déjà ${collected.toFixed(2).replace(".", ",")} €.`);
+    }
+    await ctx.db.patch("claims", claimId, { price: total });
+  },
+});
+
+/** Marquer une part comme remboursée (par l'acheteur ou par celui qui doit). */
+export const setSettled = mutation({
+  args: { shareId: v.id("shares"), settled: v.boolean() },
+  handler: async (ctx, { shareId, settled }) => {
+    const userId = await requireUser(ctx);
+    const share = await ctx.db.get("shares", shareId);
+    if (!share) fail("Cette part n'existe plus.");
+    const claim = await ctx.db.get("claims", share.claimId);
+    if (!claim) fail("Ce cadeau n'existe plus.");
+    if (share.userId === claim.buyerId) return;
+    if (userId !== claim.buyerId && userId !== share.userId) fail("Ce remboursement ne te concerne pas.");
+    await ctx.db.patch("shares", shareId, { settled });
+  },
+});
+
+type Row = {
+  claimId: Id<"claims">;
+  wishId: Id<"wishes">;
+  wishTitle: string;
+  wishUrl?: string;
+  archived: boolean;
+  event: { _id: Id<"events">; title: string; date: number };
+  recipient: { _id: Id<"users">; name: string; hue: number };
+  mode: "solo" | "group";
+  isBuyer: boolean;
+  buyer: { _id: Id<"users">; name: string; hue: number };
+  price?: number;
+  myAmount: number;
+  collected: number;
+  remaining: number;
+  participants: number;
+  purchased: boolean;
+};
+
+/** Ma « hotte » : tout ce que j'offre, et les comptes entre proches. */
+export const myBasket = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await currentUserId(ctx);
+    if (userId === null) return null;
+    const asBuyer = await ctx.db
+      .query("claims")
+      .withIndex("by_buyer", (q) => q.eq("buyerId", userId))
+      .collect();
+    const myShares = await ctx.db
+      .query("shares")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const claimIds = new Set<Id<"claims">>([...asBuyer.map((c) => c._id), ...myShares.map((s) => s.claimId)]);
+
+    const rows: Row[] = [];
+    // Dettes : ce que je dois (je ne suis pas l'acheteur) et ce qu'on me doit.
+    const iOwe: { shareId: Id<"shares">; to: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventTitle: string }[] = [];
+    const owedToMe: { shareId: Id<"shares">; from: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventTitle: string }[] = [];
+
+    for (const claimId of claimIds) {
+      const claim = await ctx.db.get("claims", claimId);
+      if (!claim) continue;
+      const wish = await ctx.db.get("wishes", claim.wishId);
+      const event = await ctx.db.get("events", claim.eventId);
+      if (!wish || !event) continue;
+      const shares = await ctx.db
+        .query("shares")
+        .withIndex("by_claim", (q) => q.eq("claimId", claimId))
+        .collect();
+      const collected = cents(shares.reduce((t, s) => t + s.amount, 0));
+      const buyer = await getPublicUser(ctx, claim.buyerId);
+      const isBuyer = claim.buyerId === userId;
+      const mine = shares.find((s) => s.userId === userId);
+      rows.push({
+        claimId,
+        wishId: wish._id,
+        wishTitle: wish.title,
+        wishUrl: wish.url,
+        archived: wish.archived ?? false,
+        event: { _id: event._id, title: event.title, date: event.date },
+        recipient: await getPublicUser(ctx, wish.ownerId),
+        mode: claim.mode,
+        isBuyer,
+        buyer,
+        price: claim.price,
+        myAmount: claim.mode === "solo" ? (claim.price ?? 0) : (mine?.amount ?? 0),
+        collected,
+        remaining: claim.mode === "group" && claim.price !== undefined ? Math.max(0, cents(claim.price - collected)) : 0,
+        participants: claim.mode === "solo" ? 1 : shares.length,
+        purchased: claim.purchased,
+      });
+      if (claim.mode === "group") {
+        for (const s of shares) {
+          if (s.userId === claim.buyerId) continue;
+          if (isBuyer) {
+            owedToMe.push({
+              shareId: s._id,
+              from: await getPublicUser(ctx, s.userId),
+              amount: s.amount,
+              wishTitle: wish.title,
+              settled: s.settled,
+              eventTitle: event.title,
+            });
+          } else if (s.userId === userId) {
+            iOwe.push({ shareId: s._id, to: buyer, amount: s.amount, wishTitle: wish.title, settled: s.settled, eventTitle: event.title });
+          }
+        }
+      }
+    }
+    rows.sort((a, b) => a.event.date - b.event.date || Number(a.purchased) - Number(b.purchased) || a.recipient.name.localeCompare(b.recipient.name));
+    const sum = (xs: { amount: number; settled: boolean }[]) => cents(xs.filter((x) => !x.settled).reduce((t, x) => t + x.amount, 0));
+    return {
+      rows,
+      iOwe,
+      owedToMe,
+      totals: {
+        budget: cents(rows.reduce((t, r) => t + r.myAmount, 0)),
+        toBuy: rows.filter((r) => r.isBuyer && !r.purchased).length,
+        iOwe: sum(iOwe),
+        owedToMe: sum(owedToMe),
+      },
+    };
+  },
+});
