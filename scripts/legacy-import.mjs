@@ -71,7 +71,20 @@ console.log(
 if (dryRun) process.exit(0);
 
 const dir = mkdtempSync(join(tmpdir(), "legacy-"));
-const convex = (args) => execFileSync("npx", ["convex", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+// Avec une clé de preview, `convex run` / `import` doivent viser la preview de
+// la branche (celle que `convex deploy` vient de pousser).
+const target =
+  process.env.CONVEX_DEPLOY_KEY?.startsWith("preview:") && process.env.VERCEL_GIT_COMMIT_REF
+    ? ["--preview-name", process.env.VERCEL_GIT_COMMIT_REF]
+    : [];
+const convex = ([cmd, ...rest]) => {
+  try {
+    return execFileSync("npx", ["convex", cmd, ...target, ...rest], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  } catch (e) {
+    // Sans la ligne de commande : elle contient les données (et les hash).
+    throw new Error(`convex ${cmd} a échoué (code ${e.status})`);
+  }
+};
 
 // `convex run` prend les arguments en JSON sur la ligne de commande.
 const out = convex(["run", "legacy:importAll", JSON.stringify(payload)]);
