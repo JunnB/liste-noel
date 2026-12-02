@@ -30,14 +30,14 @@ export function normalizeCode(raw: string) {
 }
 
 /** Le prochain 24 décembre, à midi UTC. */
-function nextChristmasEve(now: number) {
+export function nextChristmasEve(now: number) {
   const d = new Date(now);
   let year = d.getUTCFullYear();
   if (now > Date.UTC(year, 11, 25, 23)) year += 1;
   return Date.UTC(year, 11, 24, 12);
 }
 
-async function uniqueCode(ctx: MutationCtx) {
+export async function uniqueCode(ctx: MutationCtx) {
   for (let i = 0; i < 20; i++) {
     const code = randomCode();
     const taken = await ctx.db
