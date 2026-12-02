@@ -91,11 +91,13 @@ export function AuthForm() {
         setError(describe(res.userError as UserError, "signup"));
       }
     } else {
-      let res = await signIn({ username, password });
+      const attempt = () =>
+        signIn({ username, password }).catch(() => ({ status: "error" as const, userError: { error: "INVALID_CREDENTIALS" } }));
+      let res = await attempt();
       // Compte de la première version : son ancien mot de passe est converti
       // à la première connexion réussie.
       if (res.status !== "complete" && (await claimLegacy({ username, password }).catch(() => false))) {
-        res = await signIn({ username, password });
+        res = await attempt();
       }
       if (res.status !== "complete") setError(describe(res.userError as UserError, "signin"));
     }
