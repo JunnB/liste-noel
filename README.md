@@ -26,3 +26,6 @@ Next.js avec l'URL Convex du bon environnement. Il faut la variable
 - Une envie a au plus une réservation : « Je l'offre » (seul) ou un cadeau commun.
 - Dans un cadeau commun, celui qui le lance achète ; les autres lui doivent leur part.
 - Si le propriétaire retire une envie déjà réservée, elle est archivée et les acheteurs sont prévenus.
+- Un parent peut tenir la liste d'un enfant (profil sans compte). Il ne voit pas les réservations quand il l'édite, mais peut lui offrir ses envies depuis « Offrir ».
+- Les liens des envies sont enrichis en tâche de fond d'une image d'aperçu (Open Graph), sans jamais appeler d'adresse interne.
+- La cloche regroupe les nouvelles (arrivées, cadeaux communs, remboursements, envies retirées). Aucune ne dévoile à quelqu'un ce qu'on lui offre.

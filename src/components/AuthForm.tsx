@@ -242,11 +242,6 @@ export function AuthForm() {
             <button className="btn btn-primary mt-2 h-13 text-base" disabled={busy}>
               {busy ? "Un instant…" : mode === "signin" ? "Se connecter" : "Créer mon compte"}
             </button>
-            {mode === "signin" && (
-              <p className="text-center text-sm text-muted">
-                Mot de passe oublié ? La réinitialisation par e-mail n’est pas encore disponible.
-              </p>
-            )}
           </form>
         </div>
       </main>
