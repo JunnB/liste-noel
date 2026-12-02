@@ -16,6 +16,8 @@ async function person(name, mobile = false) {
     mobile ? { ...devices["iPhone 13"] } : { viewport: { width: 1440, height: 900 } },
   );
   const page = await ctx.newPage();
+  // Preview Vercel protégée : on passe par le lien de partage pour poser le cookie.
+  if (process.env.VERCEL_SHARE) await page.goto(`${BASE}/?_vercel_share=${process.env.VERCEL_SHARE}`);
   page.on("console", (m) => m.type() === "error" && errors.push(`[${name}] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[${name}] pageerror ${e.message}`));
   return { ctx, page, name, email: `${name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}-${stamp}@exemple.fr` };
