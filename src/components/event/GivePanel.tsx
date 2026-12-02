@@ -87,7 +87,7 @@ export function GivePanel({
         </div>
       </div>
       <AnimatePresence mode="wait">
-        <motion.div key={current._id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}>
+        <motion.div key={current._id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8, pointerEvents: "none", transition: { duration: 0.15 } }} transition={{ duration: 0.3 }}>
           <TheirListView eventId={event._id} person={current} />
         </motion.div>
       </AnimatePresence>

@@ -136,6 +136,7 @@ try {
   await B.page.locator("dialog[open]").getByRole("button", { name: "C’est moi qui l’offre" }).click();
   await camion.getByText("Tu l’offres").waitFor();
   await B.page.getByRole("tab", { name: /Junior/ }).click();
+  await B.page.getByText("Pour Junior", { exact: true }).waitFor();
   // idée surprise
   await B.page.getByRole("button", { name: /Ajouter une idée surprise/ }).click();
   const s = B.page.locator("dialog[open]");
