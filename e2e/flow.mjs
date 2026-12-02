@@ -75,8 +75,20 @@ try {
   await shot(A, "05-noel-vide");
   await addWish(A, { title: "Un vinyle de Barbara", url: "fnac.com/vinyle-barbara", price: "32", fav: true });
   await addWish(A, { title: "Le Lego Titanic", price: "680", note: "Le grand, pas la version mini" });
-  await addWish(A, { title: "Une théière en fonte", price: "45" });
+  await addWish(A, { title: "Une théière en fonte", price: "45", url: "github.com/vercel/next.js" });
+  // L'aperçu du lien arrive en tâche de fond.
+  await A.page.locator("li", { hasText: "Une théière en fonte" }).locator("img").first().waitFor({ timeout: 20000 });
+  log("aperçu de lien OK");
   await shot(A, "06-ma-liste");
+  // Liste d'un enfant
+  await A.page.getByRole("button", { name: /Des enfants trop petits/ }).click();
+  await A.page.locator("dialog[open]").getByLabel("Son prénom").fill("Léo");
+  await A.page.locator("dialog[open]").getByRole("button", { name: "Créer sa liste" }).click();
+  await A.page.getByRole("heading", { name: /La liste de Léo/ }).waitFor();
+  await addWish(A, { title: "Un camion de pompiers", price: "35" });
+  await shot(A, "06b-liste-enfant");
+  await A.page.getByRole("tab", { name: "Ma liste" }).first().click();
+  await A.page.getByRole("heading", { name: "Une théière en fonte" }).waitFor();
   await A.page.getByRole("button", { name: "Inviter" }).first().click();
   const code = (await A.page.locator("dialog[open] p.font-mono").first().textContent()).trim();
   log("code", code);
@@ -115,6 +127,13 @@ try {
   await shot(B, "10-cagnotte-sheet-mobile");
   await g.getByRole("button", { name: "Lancer le cadeau commun" }).click();
   await lego.getByText("Cadeau commun").waitFor();
+  // la liste de l'enfant de Junior
+  await B.page.getByRole("tab", { name: /Léo/ }).click();
+  const camion = B.page.locator("article", { hasText: "Un camion de pompiers" });
+  await camion.getByRole("button", { name: "Je l’offre" }).click();
+  await B.page.locator("dialog[open]").getByRole("button", { name: "C’est moi qui l’offre" }).click();
+  await camion.getByText("Tu l’offres").waitFor();
+  await B.page.getByRole("tab", { name: /Junior/ }).click();
   // idée surprise
   await B.page.getByRole("button", { name: /Ajouter une idée surprise/ }).click();
   const s = B.page.locator("dialog[open]");
@@ -145,6 +164,23 @@ try {
     if (body.includes(leak)) throw new Error(`FUITE : Junior voit « ${leak} » dans sa liste`);
   }
   log("secret OK : rien ne fuite dans la liste de Junior");
+  // La liste de Léo, tenue par Junior : pas de réservation visible ici non plus.
+  await A.page.getByRole("tab", { name: /Léo/ }).first().click();
+  await A.page.getByRole("heading", { name: "Un camion de pompiers" }).waitFor();
+  const kidBody = await A.page.locator("main").innerText();
+  for (const leak of ["Tu l’offres", "Offert par", "Léa"]) {
+    if (kidBody.includes(leak)) throw new Error(`FUITE : la liste de Léo montre « ${leak} »`);
+  }
+  // Les nouvelles de Junior : les arrivées, jamais ce qu'on lui offre.
+  await A.page.getByRole("button", { name: /Nouvelles \(\d+ non lues\)/ }).click();
+  await A.page.locator("dialog[open]").getByText("Paul a rejoint").waitFor();
+  const notes = await A.page.locator("dialog[open]").innerText();
+  for (const leak of ["Lego", "vinyle", "camion", "commun", "participe"]) {
+    if (notes.includes(leak)) throw new Error(`FUITE : Junior est notifié de « ${leak} »`);
+  }
+  await shot(A, "12b-nouvelles-junior");
+  await A.page.keyboard.press("Escape");
+  log("notifications Junior OK");
   await A.page.getByRole("tab", { name: /Offrir/ }).click();
   await A.page.getByRole("heading", { name: /Pour Léa/ }).waitFor();
   await shot(A, "13-junior-offre-a-lea");
@@ -172,6 +208,13 @@ try {
   await A.page.getByRole("heading", { name: "Un vinyle de Barbara" }).waitFor({ state: "detached" });
   await B.page.goto(eventUrl + "?vue=offrir");
   await B.page.getByText("Retirée de sa liste").waitFor();
+  await B.page.getByRole("button", { name: /Nouvelles \(\d+ non lues\)/ }).click();
+  const dlg = B.page.locator("dialog[open]");
+  await dlg.getByText(/Paul participe à « Le Lego Titanic »/).waitFor();
+  await dlg.getByText(/« Un vinyle de Barbara » a été retirée/).waitFor();
+  await shot(B, "17b-nouvelles-lea-mobile");
+  await B.page.keyboard.press("Escape");
+  log("notifications Léa OK");
   log("archivage OK");
   await shot(B, "17-archivee-mobile", true);
 
