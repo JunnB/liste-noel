@@ -2,7 +2,8 @@
 //
 //   LEGACY_DATABASE_URL=postgres://… CONVEX_DEPLOY_KEY=… node scripts/legacy-import.mjs [--dry-run]
 //
-// `pg` n'est pas une dépendance de l'app : npm i --no-save pg avant de lancer.
+// Sur Vercel, le build le lance avec LEGACY_IMPORT=1 et lit l'URL du store
+// Supabase connecté (POSTGRES_URL_NON_POOLING).
 // Sans CONVEX_DEPLOY_KEY, vise le déploiement de dev (npx convex dev).
 // 1. lit les tables de l'ancienne base ;
 // 2. appelle legacy:importAll (comptes, Noëls, membres, envies, réservations) ;
@@ -15,10 +16,15 @@ import { join } from "node:path";
 import pg from "pg";
 
 const dryRun = process.argv.includes("--dry-run");
-const url = process.env.LEGACY_DATABASE_URL;
-if (!url) throw new Error("LEGACY_DATABASE_URL manquant");
+const raw = process.env.LEGACY_DATABASE_URL ?? process.env.POSTGRES_URL_NON_POOLING;
+if (!raw) throw new Error("LEGACY_DATABASE_URL (ou POSTGRES_URL_NON_POOLING) manquant");
+// sslmode=require ferait vérifier la chaîne de certificats Supabase par pg :
+// on garde le chiffrement, sans cette vérification.
+const url = new URL(raw);
+url.searchParams.delete("sslmode");
+const local = ["localhost", "127.0.0.1"].includes(url.hostname);
 
-const db = new pg.Client({ connectionString: url, ssl: url.includes("localhost") ? false : { rejectUnauthorized: false } });
+const db = new pg.Client({ connectionString: url.toString(), ssl: local ? false : { rejectUnauthorized: false } });
 await db.connect();
 const q = async (sql) => (await db.query(sql)).rows;
 
