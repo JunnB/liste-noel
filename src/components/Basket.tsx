@@ -13,8 +13,22 @@ import { TopBar } from "./TopBar";
 
 export function Basket() {
   const data = useQuery(api.claims.myBasket);
-  const setPurchased = useMutation(api.claims.setPurchased);
-  const setSettled = useMutation(api.claims.setSettled);
+  // Mises à jour optimistes : la case se coche tout de suite, sans attendre le serveur.
+  const setPurchased = useMutation(api.claims.setPurchased).withOptimisticUpdate((store, { claimId, purchased }) => {
+    const cur = store.getQuery(api.claims.myBasket, {});
+    if (!cur) return;
+    store.setQuery(api.claims.myBasket, {}, {
+      ...cur,
+      rows: cur.rows.map((r) => (r.claimId === claimId ? { ...r, purchased } : r)),
+    });
+  });
+  const setSettled = useMutation(api.claims.setSettled).withOptimisticUpdate((store, { shareId, settled }) => {
+    const cur = store.getQuery(api.claims.myBasket, {});
+    if (!cur) return;
+    const flip = <T extends { shareId: Id<"shares">; settled: boolean }>(l: T[]) =>
+      l.map((d) => (d.shareId === shareId ? { ...d, settled } : d));
+    store.setQuery(api.claims.myBasket, {}, { ...cur, iOwe: flip(cur.iOwe), owedToMe: flip(cur.owedToMe) });
+  });
 
   if (data === undefined || data === null) {
     return (

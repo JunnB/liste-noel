@@ -69,14 +69,14 @@ export function Landing() {
               {[...words("Ce qu’ils veulent"), "vraiment,", ...words("sous le sapin.")].map((w, i) => (
                 <motion.span
                   key={i}
-                  className={`mr-[0.22em] inline-block ${w === "vraiment," ? "italic text-gold-soft" : ""}`}
+                  className={`inline-block ${w === "vraiment," ? "italic text-gold-soft" : ""}`}
                   initial={{ opacity: 0, y: "0.5em", rotate: 4 }}
                   animate={{ opacity: 1, y: 0, rotate: 0 }}
                   transition={{ delay: 0.15 + i * 0.07, duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
                 >
                   {w}
                 </motion.span>
-              ))}
+              )).flatMap((el, i) => (i === 0 ? [el] : [" ", el]))}
             </h1>
             <motion.p
               initial={{ opacity: 0, y: 14 }}
