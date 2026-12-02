@@ -14,9 +14,9 @@ if (!process.env.CONVEX_DEPLOY_KEY) {
 execSync("npx convex deploy", { stdio: "inherit" });
 
 // Import ponctuel de l'ancienne base Supabase : activé par LEGACY_IMPORT=1
-// quand le store Supabase est connecté au projet (POSTGRES_URL_NON_POOLING).
-// Rejouable sans doublon.
-if (process.env.LEGACY_IMPORT === "1") {
+// (ou "dry" pour seulement compter) quand le store Supabase est connecté au
+// projet (POSTGRES_URL_NON_POOLING). Rejouable sans doublon.
+if (process.env.LEGACY_IMPORT === "1" || process.env.LEGACY_IMPORT === "dry") {
   execSync("node scripts/legacy-import.mjs", { stdio: "inherit" });
 }
 

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 
-const dryRun = process.argv.includes("--dry-run");
+const dryRun = process.argv.includes("--dry-run") || process.env.LEGACY_IMPORT === "dry";
 const raw = process.env.LEGACY_DATABASE_URL ?? process.env.POSTGRES_URL_NON_POOLING;
 if (!raw) throw new Error("LEGACY_DATABASE_URL (ou POSTGRES_URL_NON_POOLING) manquant");
 // sslmode=require ferait vérifier la chaîne de certificats Supabase par pg :
@@ -28,11 +28,19 @@ const db = new pg.Client({ connectionString: url.toString(), ssl: local ? false 
 await db.connect();
 const q = async (sql) => (await db.query(sql)).rows;
 
-const users = await q(`
-  select u.id, u.email, u.name, a.password as hash
-  from "User" u
-  left join "Account" a on a."userId" = u.id and a."providerId" = 'credential'
-  order by u."createdAt"`);
+// La base a pu être migrée par Prisma (NextAuth : User.password) ou poussée
+// avec le schéma better-auth (Account.password, providerId = credential).
+const cols = new Set(
+  (await q(`select table_name || '.' || column_name as c from information_schema.columns where table_schema = 'public'`)).map((r) => r.c),
+);
+const passwordFrom = cols.has("Account.password") && cols.has("Account.providerId")
+  ? `(select a.password from "Account" a where a."userId" = u.id and a."providerId" = 'credential' and a.password is not null limit 1)`
+  : cols.has("User.password")
+    ? `u.password`
+    : `null`;
+const users = await q(`select u.id, u.email, u.name, ${passwordFrom} as hash from "User" u order by u."createdAt"`);
+const kind = (h) => (!h ? "aucun" : /^\$2[aby]\$/.test(h) ? "bcrypt" : /^[0-9a-f]+:[0-9a-f]+$/i.test(h) ? "scrypt" : "inconnu");
+const kinds = users.reduce((m, u) => ((m[kind(u.hash)] = (m[kind(u.hash)] ?? 0) + 1), m), {});
 const events = await q(`
   select e.id, e.title, e.description, e."creatorId",
     coalesce(array_agg(p."userId") filter (where p."userId" is not null), '{}') as participants
@@ -57,7 +65,7 @@ const payload = {
   debts,
 };
 console.log(
-  `Ancienne base : ${users.length} comptes (${users.filter((u) => u.hash).length} avec mot de passe), ` +
+  `Ancienne base : ${users.length} comptes (mots de passe : ${JSON.stringify(kinds)}), ` +
     `${events.length} Noëls, ${items.length} envies, ${contributions.length} participations, ${debts.length} dettes.`,
 );
 if (dryRun) process.exit(0);
