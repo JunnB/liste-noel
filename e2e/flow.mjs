@@ -18,7 +18,7 @@ async function person(name, mobile = false) {
   const page = await ctx.newPage();
   page.on("console", (m) => m.type() === "error" && errors.push(`[${name}] ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`[${name}] pageerror ${e.message}`));
-  return { ctx, page, name, email: `${name.toLowerCase()}-${stamp}@exemple.fr` };
+  return { ctx, page, name, email: `${name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}-${stamp}@exemple.fr` };
 }
 const shot = async (p, file, full = false) => {
   await p.page.waitForTimeout(900);
