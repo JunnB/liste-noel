@@ -36,7 +36,7 @@ async function signUp(p, startUrl = "/connexion?mode=inscription") {
 }
 
 async function addWish(p, { title, url, price, note, fav }) {
-  await p.page.getByRole("button", { name: /Ajouter une envie|Écris ta première envie/ }).first().click();
+  await p.page.getByRole("button", { name: /Ajouter une envie|Écris (ta|sa) première envie/ }).first().click();
   const d = p.page.locator("dialog[open]");
   await d.getByLabel("L’envie").fill(title);
   if (url) await d.getByLabel(/Lien/).fill(url);
