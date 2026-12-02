@@ -35,6 +35,7 @@ export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; al
   };
 
   if (wishes === undefined) return <ListSkeleton />;
+  if (wishes === null) return null;
 
   return (
     <section aria-labelledby="ma-liste">

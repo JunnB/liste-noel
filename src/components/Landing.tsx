@@ -246,7 +246,7 @@ export function Landing() {
             <h2 className="display-xl">
               J–{days}. <em>On s’y met&nbsp;?</em>
             </h2>
-            <p className="mx-auto mt-6 max-w-md text-lg text-snow/85">Gratuit, sans pub, et prêt en une minute.</p>
+            <p className="mx-auto mt-6 max-w-md text-lg text-snow">Gratuit, sans pub, et prêt en une minute.</p>
             <Link href="/connexion?mode=inscription" className="btn btn-snow mt-10 h-14 px-8 text-base">
               Créer notre Noël <ArrowRight size={18} aria-hidden />
             </Link>
