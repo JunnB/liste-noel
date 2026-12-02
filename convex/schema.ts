@@ -8,7 +8,11 @@ export default defineSchema({
     hue: v.optional(v.number()),
     // Profil enfant : pas de compte, sa liste est tenue par un parent.
     managedBy: v.optional(v.id("users")),
-  }).index("by_manager", ["managedBy"]),
+    // Identifiant dans l'ancienne base (Supabase), pour un import rejouable.
+    legacyId: v.optional(v.string()),
+  })
+    .index("by_manager", ["managedBy"])
+    .index("by_legacy", ["legacyId"]),
 
   // Un événement = un Noël partagé (famille, amis…).
   events: defineTable({
@@ -17,8 +21,10 @@ export default defineSchema({
     ownerId: v.id("users"),
     code: v.string(), // code d'invitation court, ex. "SAPIN-4K7Q"
     date: v.number(), // jour J (timestamp ms)
+    legacyId: v.optional(v.string()),
   })
     .index("by_code", ["code"])
+    .index("by_legacy", ["legacyId"])
     .index("by_owner", ["ownerId"]),
 
   members: defineTable({
