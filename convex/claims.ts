@@ -3,12 +3,16 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import {
   cents,
+  claimPeople,
   cleanPrice,
   currentUserId,
   deleteClaim,
   deleteWish,
   fail,
   getPublicUser,
+  giveLink,
+  nameOf,
+  notify,
   requireMember,
   requireUser,
 } from "./lib";
@@ -24,6 +28,10 @@ async function loadWishForGiver(ctx: MutationCtx, wishId: Id<"wishes">) {
     .withIndex("by_wish", (q) => q.eq("wishId", wishId))
     .first();
   return { wish, userId, existing };
+}
+
+function euros(n: number) {
+  return `${n.toFixed(2).replace(".", ",").replace(",00", "")} €`;
 }
 
 async function sharesOf(ctx: MutationCtx, claimId: Id<"claims">) {
@@ -96,6 +104,24 @@ export const startGroup = mutation({
       amount,
       settled: true, // on ne se doit rien à soi-même
     });
+    // On propose aux autres de participer. Jamais au destinataire.
+    if (amount < total) {
+      const members = await ctx.db
+        .query("members")
+        .withIndex("by_event", (q) => q.eq("eventId", wish.eventId))
+        .collect();
+      await notify(
+        ctx,
+        members.map((m) => m.userId).filter((id) => id !== wish.ownerId),
+        {
+          actor: userId,
+          eventId: wish.eventId,
+          kind: "group_started",
+          text: `${await nameOf(ctx, userId)} lance un cadeau commun pour ${await nameOf(ctx, wish.ownerId)} : « ${wish.title} » (${euros(total)}). Il reste ${euros(cents(total - amount))} à réunir.`,
+          link: giveLink(wish.eventId, wish.ownerId),
+        },
+      );
+    }
     return claimId;
   },
 });
@@ -128,6 +154,23 @@ export const setShare = mutation({
         amount: value,
         settled: userId === claim.buyerId,
       });
+      await notify(ctx, [claim.buyerId], {
+        actor: userId,
+        eventId: claim.eventId,
+        kind: "share_joined",
+        text: `${await nameOf(ctx, userId)} participe à « ${wish.title} » pour ${euros(value)}.`,
+        link: giveLink(claim.eventId, wish.ownerId),
+      });
+    }
+    const wasFunded = cents(others + (mine?.amount ?? 0)) >= (claim.price ?? 0);
+    if (!wasFunded && cents(others + value) >= (claim.price ?? 0)) {
+      await notify(ctx, [...(await claimPeople(ctx, claim))], {
+        actor: userId,
+        eventId: claim.eventId,
+        kind: "group_funded",
+        text: `« ${wish.title} » est entièrement financé. ${await nameOf(ctx, claim.buyerId)} peut l’acheter.`,
+        link: giveLink(claim.eventId, wish.ownerId),
+      });
     }
   },
 });
@@ -152,6 +195,29 @@ export const leave = mutation({
       const next = others[0];
       await ctx.db.patch("claims", claimId, { buyerId: next.userId });
       for (const s of others) await ctx.db.patch("shares", s._id, { settled: s._id === next._id });
+      const wish = await ctx.db.get("wishes", claim.wishId);
+      if (wish) {
+        const who = await nameOf(ctx, userId);
+        const link = giveLink(claim.eventId, wish.ownerId);
+        await notify(ctx, [next.userId], {
+          actor: userId,
+          eventId: claim.eventId,
+          kind: "buyer_changed",
+          text: `${who} s’est retiré de « ${wish.title} » : c’est toi qui l’achètes maintenant. Les autres te rembourseront leur part.`,
+          link,
+        });
+        await notify(
+          ctx,
+          others.slice(1).map((s) => s.userId),
+          {
+            actor: userId,
+            eventId: claim.eventId,
+            kind: "buyer_changed",
+            text: `${who} s’est retiré de « ${wish.title} ». ${await nameOf(ctx, next.userId)} l’achète désormais : c’est à lui ou elle que tu rembourseras ta part.`,
+            link,
+          },
+        );
+      }
     }
     const mine = shares.find((s) => s.userId === userId);
     if (mine) {
@@ -159,6 +225,18 @@ export const leave = mutation({
         fail("Ta part a déjà été remboursée : vois avec l'acheteur avant de te retirer.");
       }
       await ctx.db.delete("shares", mine._id);
+      if (claim.buyerId !== userId) {
+        const wish = await ctx.db.get("wishes", claim.wishId);
+        if (wish) {
+          await notify(ctx, [claim.buyerId], {
+            actor: userId,
+            eventId: claim.eventId,
+            kind: "share_left",
+            text: `${await nameOf(ctx, userId)} ne participe plus à « ${wish.title} ». Il manque ${euros(mine.amount)}.`,
+            link: giveLink(claim.eventId, wish.ownerId),
+          });
+        }
+      }
     }
   },
 });
@@ -198,7 +276,29 @@ export const setSettled = mutation({
     if (!claim) fail("Ce cadeau n'existe plus.");
     if (share.userId === claim.buyerId) return;
     if (userId !== claim.buyerId && userId !== share.userId) fail("Ce remboursement ne te concerne pas.");
+    if (share.settled === settled) return;
     await ctx.db.patch("shares", shareId, { settled });
+    if (!settled) return;
+    const wish = await ctx.db.get("wishes", claim.wishId);
+    const title = wish?.title ?? "un cadeau commun";
+    const who = await nameOf(ctx, userId);
+    if (userId === claim.buyerId) {
+      await notify(ctx, [share.userId], {
+        actor: userId,
+        eventId: claim.eventId,
+        kind: "share_settled",
+        text: `${who} a bien reçu tes ${euros(share.amount)} pour « ${title} ». Vous êtes quittes.`,
+        link: "/hotte",
+      });
+    } else {
+      await notify(ctx, [claim.buyerId], {
+        actor: userId,
+        eventId: claim.eventId,
+        kind: "share_settled",
+        text: `${who} indique t’avoir remboursé ${euros(share.amount)} pour « ${title} ».`,
+        link: "/hotte",
+      });
+    }
   },
 });
 
@@ -207,6 +307,7 @@ type Row = {
   wishId: Id<"wishes">;
   wishTitle: string;
   wishUrl?: string;
+  wishImage?: string;
   archived: boolean;
   event: { _id: Id<"events">; title: string; date: number };
   recipient: { _id: Id<"users">; name: string; hue: number };
@@ -261,6 +362,7 @@ export const myBasket = query({
         wishId: wish._id,
         wishTitle: wish.title,
         wishUrl: wish.url,
+        wishImage: wish.image,
         archived: wish.archived ?? false,
         event: { _id: event._id, title: event.title, date: event.date },
         recipient: await getPublicUser(ctx, wish.ownerId),

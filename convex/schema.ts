@@ -6,7 +6,9 @@ export default defineSchema({
     name: v.optional(v.string()),
     // Teinte (0-360) de la pastille d'avatar, tirée à la création.
     hue: v.optional(v.number()),
-  }),
+    // Profil enfant : pas de compte, sa liste est tenue par un parent.
+    managedBy: v.optional(v.id("users")),
+  }).index("by_manager", ["managedBy"]),
 
   // Un événement = un Noël partagé (famille, amis…).
   events: defineTable({
@@ -27,8 +29,8 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_event_user", ["eventId", "userId"]),
 
-  // Une envie dans la liste de `ownerId`. Si `addedBy` ≠ ownerId, c'est une
-  // idée surprise ajoutée par un proche : le propriétaire ne la voit jamais.
+  // Une envie dans la liste de `ownerId`. `surprise` = idée glissée par un
+  // proche : le propriétaire (ou le parent qui tient sa liste) ne la voit jamais.
   wishes: defineTable({
     eventId: v.id("events"),
     ownerId: v.id("users"),
@@ -41,6 +43,10 @@ export default defineSchema({
     // Retirée par le propriétaire alors que quelqu'un s'en occupait déjà :
     // on la garde pour prévenir les acheteurs, le propriétaire ne la voit plus.
     archived: v.optional(v.boolean()),
+    surprise: v.optional(v.boolean()),
+    // Aperçu du lien (image Open Graph), récupéré en tâche de fond.
+    image: v.optional(v.string()),
+    previewOf: v.optional(v.string()), // l'URL pour laquelle l'aperçu a été cherché
   })
     .index("by_event", ["eventId"])
     .index("by_event_owner", ["eventId", "ownerId"]),
@@ -73,4 +79,17 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_event", ["eventId"])
     .index("by_claim_user", ["claimId", "userId"]),
+
+  // Les nouvelles qui s'affichent sous la cloche. Jamais rien qui dévoile
+  // à quelqu'un ce qu'on lui offre.
+  notifications: defineTable({
+    userId: v.id("users"),
+    eventId: v.optional(v.id("events")),
+    kind: v.string(),
+    text: v.string(),
+    link: v.optional(v.string()),
+    read: v.boolean(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_read", ["userId", "read"]),
 });

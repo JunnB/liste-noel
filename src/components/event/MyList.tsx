@@ -9,10 +9,22 @@ import type { Id } from "@convex/_generated/dataModel";
 import { domainOf, errorMessage, money } from "@/lib/format";
 import { Sheet } from "../Sheet";
 import { useToast } from "../Toast";
+import { WishThumb } from "../WishThumb";
 import { WishForm, type WishInput } from "./WishForm";
 
-export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; alone: boolean; onInvite: () => void }) {
-  const wishes = useQuery(api.wishes.myList, { eventId });
+export function MyList({
+  eventId,
+  alone,
+  onInvite,
+  child,
+}: {
+  eventId: Id<"events">;
+  alone: boolean;
+  onInvite: () => void;
+  /** Liste d'un enfant tenue par moi. */
+  child?: { _id: Id<"users">; name: string };
+}) {
+  const wishes = useQuery(api.wishes.myList, { eventId, ownerId: child?._id });
   const add = useMutation(api.wishes.add);
   const update = useMutation(api.wishes.update);
   const remove = useMutation(api.wishes.remove);
@@ -24,8 +36,8 @@ export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; al
 
   const submitNew = async (w: WishInput) => {
     try {
-      await add({ eventId, ...w });
-      toast("Ajouté à ta liste");
+      await add(child ? { eventId, ownerId: child._id, surprise: false, ...w } : { eventId, ...w });
+      toast(child ? `Ajouté à la liste de ${child.name}` : "Ajouté à ta liste");
       setAdding(false);
       return true;
     } catch (e) {
@@ -42,10 +54,17 @@ export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; al
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 id="ma-liste" className="text-4xl">
-            Ma liste
+            {child ? (
+              <>
+                La liste de <em>{child.name}</em>
+              </>
+            ) : (
+              "Ma liste"
+            )}
           </h2>
           <p className="mt-2 flex items-center gap-2 text-sm text-muted">
-            <EyeOff size={14} aria-hidden /> Tu ne verras jamais ce qui est réservé. Promis.
+            <EyeOff size={14} aria-hidden />{" "}
+            {child ? `Tu la tiens pour ${child.name}. Ce qui est réservé se voit dans l’onglet Offrir.` : "Tu ne verras jamais ce qui est réservé. Promis."}
           </p>
         </div>
         {wishes.length > 0 && (
@@ -66,11 +85,13 @@ export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; al
               <Plus aria-hidden />
             </span>
             <span>
-              <span className="block font-display text-3xl">Écris ta première envie</span>
-              <span className="mt-1 block text-muted">Un livre, une expérience, des chaussettes : tout compte.</span>
+              <span className="block font-display text-3xl">{child ? `Écris sa première envie` : "Écris ta première envie"}</span>
+              <span className="mt-1 block text-muted">
+                {child ? "Un jouet, un livre, une sortie : ce qui lui ferait plaisir." : "Un livre, une expérience, des chaussettes : tout compte."}
+              </span>
             </span>
           </button>
-          {alone && (
+          {alone && !child && (
             <button
               type="button"
               onClick={onInvite}
@@ -100,8 +121,12 @@ export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; al
                 className="card group flex items-start gap-4 p-5 sm:items-center sm:p-6"
               >
                 <span className="tabular mt-1 w-7 shrink-0 font-mono text-xs text-muted sm:mt-0">{String(i + 1).padStart(2, "0")}</span>
+                {w.image && <WishThumb src={w.image} size={56} className="max-sm:hidden" />}
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-display text-2xl leading-tight">{w.title}</h3>
+                  <div className="flex items-start gap-3">
+                    {w.image && <WishThumb src={w.image} size={48} className="sm:hidden" />}
+                    <h3 className="font-display text-2xl leading-tight">{w.title}</h3>
+                  </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
                     {w.price !== undefined && <span className="tabular font-mono">{money(w.price)}</span>}
                     {w.url && (
@@ -163,7 +188,7 @@ export function MyList({ eventId, alone, onInvite }: { eventId: Id<"events">; al
         )}
       </Sheet>
 
-      <Sheet open={deleting !== null} onClose={() => setDeleting(null)} title="Retirer cette envie ?" description={deleting ? `« ${deleting.title} » disparaîtra de ta liste. Si quelqu’un s’en occupait déjà, il sera prévenu, sans que tu saches qui.` : undefined}>
+      <Sheet open={deleting !== null} onClose={() => setDeleting(null)} title="Retirer cette envie ?" description={deleting ? `« ${deleting.title} » disparaîtra de ${child ? `la liste de ${child.name}` : "ta liste"}. Si quelqu’un s’en occupait déjà, il sera prévenu, sans que tu saches qui.` : undefined}>
         <div className="grid gap-3 sm:grid-cols-2">
           <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
             Garder

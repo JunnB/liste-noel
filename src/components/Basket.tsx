@@ -10,6 +10,7 @@ import { countdownLabel, money, plural } from "@/lib/format";
 import { Avatar } from "./Avatar";
 import { PageLoader } from "./RequireAuth";
 import { TopBar } from "./TopBar";
+import { WishThumb } from "./WishThumb";
 
 export function Basket() {
   const data = useQuery(api.claims.myBasket);
@@ -105,6 +106,7 @@ export function Basket() {
                               <Users size={14} aria-hidden />
                             </span>
                           )}
+                          {r.wishImage && <WishThumb src={r.wishImage} size={44} className="max-[420px]:hidden" />}
                           <div className="min-w-0 flex-1">
                             <p className={`font-display text-xl leading-tight ${r.purchased ? "text-muted line-through decoration-1" : ""}`}>
                               {r.wishTitle}

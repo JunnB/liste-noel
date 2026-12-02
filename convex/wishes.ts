@@ -1,8 +1,11 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
+  canManageList,
   cents,
+  claimPeople,
   cleanPrice,
   cleanText,
   cleanUrl,
@@ -10,7 +13,11 @@ import {
   deleteWish,
   fail,
   getPublicUser,
+  giveLink,
+  isSurprise,
   membership,
+  nameOf,
+  notify,
   requireMember,
   requireUser,
 } from "./lib";
@@ -41,24 +48,42 @@ function cleanWish(args: {
   };
 }
 
-/** Ma liste, telle que je l'ai écrite. Aucune info sur qui offre quoi. */
+/** Relance la recherche d'aperçu si le lien a changé. */
+async function schedulePreview(ctx: MutationCtx, wishId: Id<"wishes">, url: string | undefined, previous?: Doc<"wishes">) {
+  if (url === previous?.url && (previous?.previewOf === url || !url)) return;
+  if (!url) {
+    if (previous?.image || previous?.previewOf) await ctx.db.patch("wishes", wishId, { image: undefined, previewOf: undefined });
+    return;
+  }
+  if (previous && previous.previewOf !== url) await ctx.db.patch("wishes", wishId, { image: undefined, previewOf: undefined });
+  await ctx.scheduler.runAfter(0, internal.previews.fetchPreview, { wishId, url });
+}
+
+/**
+ * Une liste telle qu'on l'écrit : la mienne, ou celle d'un enfant dont je
+ * m'occupe. Aucune info sur qui offre quoi, ni sur les idées surprises.
+ */
 export const myList = query({
-  args: { eventId: v.id("events") },
-  handler: async (ctx, { eventId }) => {
+  args: { eventId: v.id("events"), ownerId: v.optional(v.id("users")) },
+  handler: async (ctx, { eventId, ownerId }) => {
     const userId = await currentUserId(ctx);
     if (userId === null || !(await membership(ctx, eventId, userId))) return null;
+    const owner = ownerId ?? userId;
+    if (!(await canManageList(ctx, userId, owner))) return null;
+    if (!(await membership(ctx, eventId, owner))) return null;
     const wishes = await ctx.db
       .query("wishes")
-      .withIndex("by_event_owner", (q) => q.eq("eventId", eventId).eq("ownerId", userId))
+      .withIndex("by_event_owner", (q) => q.eq("eventId", eventId).eq("ownerId", owner))
       .collect();
     return wishes
-      .filter((w) => w.addedBy === userId && !w.archived)
+      .filter((w) => !isSurprise(w) && !w.archived)
       .map((w) => ({
         _id: w._id,
         title: w.title,
         url: w.url,
         price: w.price,
         note: w.note,
+        image: w.image,
         favorite: w.favorite ?? false,
         _creationTime: w._creationTime,
       }))
@@ -123,10 +148,11 @@ export const theirList = query({
         url: w.url,
         price: w.price,
         note: w.note,
+        image: w.image,
         favorite: w.favorite ?? false,
-        isSurprise: w.addedBy !== ownerId,
-        addedBy: w.addedBy !== ownerId ? await getPublicUser(ctx, w.addedBy) : null,
-        canEdit: w.addedBy === userId,
+        isSurprise: isSurprise(w),
+        addedBy: isSurprise(w) ? await getPublicUser(ctx, w.addedBy) : null,
+        canEdit: isSurprise(w) && w.addedBy === userId,
         archived: w.archived ?? false,
         claim: await claimView(ctx, w, userId),
         _creationTime: w._creationTime,
@@ -146,13 +172,22 @@ export const theirList = query({
   },
 });
 
+/**
+ * Ajouter une envie. Sans `ownerId` : dans ma liste. Avec `ownerId` : une
+ * idée surprise, sauf si `surprise: false` et que je tiens cette liste (enfant).
+ */
 export const add = mutation({
-  args: { eventId: v.id("events"), ownerId: v.optional(v.id("users")), ...wishFields },
-  handler: async (ctx, { eventId, ownerId, ...fields }) => {
+  args: { eventId: v.id("events"), ownerId: v.optional(v.id("users")), surprise: v.optional(v.boolean()), ...wishFields },
+  handler: async (ctx, { eventId, ownerId, surprise: wantSurprise, ...fields }) => {
     const { userId } = await requireMember(ctx, eventId);
     const owner = ownerId ?? userId;
     if (owner !== userId && !(await membership(ctx, eventId, owner))) {
       fail("Cette personne ne fait pas partie de l'événement.");
+    }
+    let surprise = owner !== userId;
+    if (wantSurprise === false && owner !== userId) {
+      if (!(await canManageList(ctx, userId, owner))) fail("Tu ne tiens pas cette liste.");
+      surprise = false;
     }
     const count = (
       await ctx.db
@@ -161,32 +196,43 @@ export const add = mutation({
         .collect()
     ).length;
     if (count >= 100) fail("100 envies, c'est déjà une belle liste !");
-    return await ctx.db.insert("wishes", {
+    const clean = cleanWish(fields);
+    const wishId = await ctx.db.insert("wishes", {
       eventId,
       ownerId: owner,
       addedBy: userId,
-      ...cleanWish(fields),
+      surprise,
+      ...clean,
     });
+    await schedulePreview(ctx, wishId, clean.url);
+    return wishId;
   },
 });
+
+/** Qui peut modifier une envie : l'auteur d'une surprise, ou celui qui tient la liste. */
+async function requireEditable(ctx: MutationCtx, wishId: Id<"wishes">) {
+  const userId = await requireUser(ctx);
+  const wish = await ctx.db.get("wishes", wishId);
+  if (!wish) fail("Cette envie n'existe plus.");
+  const ok = isSurprise(wish) ? wish.addedBy === userId : await canManageList(ctx, userId, wish.ownerId);
+  if (!ok) fail("Tu ne peux modifier que ce que tu as écrit.");
+  return { userId, wish };
+}
 
 export const update = mutation({
   args: { wishId: v.id("wishes"), ...wishFields },
   handler: async (ctx, { wishId, ...fields }) => {
-    const userId = await requireUser(ctx);
-    const wish = await ctx.db.get("wishes", wishId);
-    if (!wish) fail("Cette envie n'existe plus.");
-    if (wish.addedBy !== userId) fail("Tu ne peux modifier que ce que tu as écrit.");
-    await ctx.db.patch("wishes", wishId, cleanWish(fields));
+    const { wish } = await requireEditable(ctx, wishId);
+    const clean = cleanWish(fields);
+    await ctx.db.patch("wishes", wishId, clean);
+    await schedulePreview(ctx, wishId, clean.url, wish);
   },
 });
 
 export const toggleFavorite = mutation({
   args: { wishId: v.id("wishes") },
   handler: async (ctx, { wishId }) => {
-    const userId = await requireUser(ctx);
-    const wish = await ctx.db.get("wishes", wishId);
-    if (!wish || wish.addedBy !== userId) fail("Tu ne peux modifier que ce que tu as écrit.");
+    const { wish } = await requireEditable(ctx, wishId);
     await ctx.db.patch("wishes", wishId, { favorite: !wish.favorite });
   },
 });
@@ -194,18 +240,29 @@ export const toggleFavorite = mutation({
 export const remove = mutation({
   args: { wishId: v.id("wishes") },
   handler: async (ctx, { wishId }) => {
-    const userId = await requireUser(ctx);
-    const wish = await ctx.db.get("wishes", wishId);
-    if (!wish) return;
-    if (wish.addedBy !== userId) fail("Tu ne peux supprimer que ce que tu as écrit.");
+    if (!(await ctx.db.get("wishes", wishId))) return;
+    const { userId, wish } = await requireEditable(ctx, wishId);
     const claim = await ctx.db
       .query("claims")
       .withIndex("by_wish", (q) => q.eq("wishId", wishId))
       .first();
-    if (claim && wish.ownerId === userId) {
-      // Quelqu'un s'en occupe peut-être déjà : on prévient sans rien dévoiler.
-      await ctx.db.patch("wishes", wishId, { archived: true });
-      return;
+    if (claim) {
+      const who = await nameOf(ctx, userId);
+      const text = isSurprise(wish)
+        ? `${who} a retiré l’idée surprise « ${wish.title} » dont tu t’occupais.`
+        : `« ${wish.title} » a été retirée de la liste de ${await nameOf(ctx, wish.ownerId)}. Vérifie avant d’acheter.`;
+      await notify(ctx, await claimPeople(ctx, claim), {
+        actor: userId,
+        eventId: wish.eventId,
+        kind: "wish_removed",
+        text,
+        link: giveLink(wish.eventId, wish.ownerId),
+      });
+      if (!isSurprise(wish)) {
+        // Quelqu'un s'en occupe déjà : on garde l'envie pour lui, sans rien dévoiler au propriétaire.
+        await ctx.db.patch("wishes", wishId, { archived: true });
+        return;
+      }
     }
     await deleteWish(ctx, wishId);
   },

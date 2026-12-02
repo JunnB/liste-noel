@@ -11,6 +11,7 @@ import { domainOf, errorMessage, money, parseAmount } from "@/lib/format";
 import { Avatar } from "../Avatar";
 import { Sheet } from "../Sheet";
 import { useToast } from "../Toast";
+import { WishThumb } from "../WishThumb";
 import { ListSkeleton } from "./MyList";
 import { WishForm } from "./WishForm";
 
@@ -71,7 +72,10 @@ export function GivePanel({
                   </ProgressRing>
                 </span>
                 <span className="relative">
-                  <span className="block text-sm font-semibold leading-tight">{p.name}</span>
+                  <span className="block text-sm font-semibold leading-tight">
+                    {p.name}
+                    {p.isChild && <span className={`ml-1.5 text-[0.7rem] font-medium ${active ? "text-gold-soft" : "text-muted"}`}>enfant</span>}
+                  </span>
                   <span className={`tabular block text-xs ${active ? "text-snow/70" : "text-muted"}`}>
                     {p.wishCount === 0 ? "liste vide" : `${p.claimedCount}/${p.wishCount} réservées`}
                   </span>
@@ -228,7 +232,8 @@ function WishCard({
   return (
     <article className={`card relative flex h-full flex-col overflow-hidden p-6 transition-opacity ${takenByOther ? "opacity-70" : ""}`}>
       {claim && <Ribbon done={claim.mode === "solo" || claim.remaining <= 0} />}
-      <div className="flex items-start gap-3 pr-8">
+      <div className="flex items-start gap-4 pr-8">
+        {item.image && <WishThumb src={item.image} size={76} />}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {item.favorite && (

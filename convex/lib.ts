@@ -107,3 +107,59 @@ export async function deleteWish(ctx: MutationCtx, wishId: Id<"wishes">) {
   for (const c of claims) await deleteClaim(ctx, c._id);
   await ctx.db.delete("wishes", wishId);
 }
+
+/** Une idée surprise : invisible pour le destinataire et pour le parent qui tient sa liste. */
+export function isSurprise(wish: Doc<"wishes">): boolean {
+  return wish.surprise ?? wish.addedBy !== wish.ownerId;
+}
+
+/** Puis-je tenir la liste de `ownerId` ? Oui pour la mienne, et pour celle d'un enfant dont je m'occupe. */
+export async function canManageList(ctx: Ctx, userId: Id<"users">, ownerId: Id<"users">) {
+  if (ownerId === userId) return true;
+  const owner = await ctx.db.get("users", ownerId);
+  return owner?.managedBy === userId;
+}
+
+/**
+ * Prévient des proches. Ignore l'auteur de l'action et les profils enfants
+ * (sans compte). Le texte est déjà rédigé : rien ici ne doit dévoiler à
+ * quelqu'un ce qu'on lui offre, c'est à l'appelant de bien choisir les destinataires.
+ */
+export async function notify(
+  ctx: MutationCtx,
+  userIds: Iterable<Id<"users">>,
+  n: { actor?: Id<"users">; eventId?: Id<"events">; kind: string; text: string; link?: string },
+) {
+  const seen = new Set<Id<"users">>();
+  for (const userId of userIds) {
+    if (seen.has(userId) || userId === n.actor) continue;
+    seen.add(userId);
+    const user = await ctx.db.get("users", userId);
+    if (!user || user.managedBy) continue;
+    await ctx.db.insert("notifications", {
+      userId,
+      eventId: n.eventId,
+      kind: n.kind,
+      text: n.text,
+      link: n.link,
+      read: false,
+    });
+  }
+}
+
+export async function nameOf(ctx: Ctx, userId: Id<"users">) {
+  return (await getPublicUser(ctx, userId)).name;
+}
+
+export function giveLink(eventId: Id<"events">, ownerId: Id<"users">) {
+  return `/noel/${eventId}?vue=offrir&pour=${ownerId}`;
+}
+
+/** Tous ceux qui s'occupent d'un cadeau : l'acheteur et les participants. */
+export async function claimPeople(ctx: Ctx, claim: Doc<"claims">) {
+  const shares = await ctx.db
+    .query("shares")
+    .withIndex("by_claim", (q) => q.eq("claimId", claim._id))
+    .collect();
+  return [claim.buyerId, ...shares.map((s) => s.userId)];
+}

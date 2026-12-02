@@ -8,7 +8,10 @@ import {
   deleteWish,
   fail,
   getPublicUser,
+  isSurprise,
   membership,
+  nameOf,
+  notify,
   requireMember,
   requireUser,
 } from "./lib";
@@ -108,7 +111,7 @@ export const mine = query({
         .query("wishes")
         .withIndex("by_event", (q) => q.eq("eventId", event._id))
         .collect();
-      const myWishes = wishes.filter((w) => w.ownerId === userId && w.addedBy === userId);
+      const myWishes = wishes.filter((w) => w.ownerId === userId && !isSurprise(w));
       const othersWishes = wishes.filter((w) => w.ownerId !== userId);
       const claims = await ctx.db
         .query("claims")
@@ -155,13 +158,17 @@ export const get = query({
     const people = await Promise.all(
       members.map(async (m) => {
         const u = await getPublicUser(ctx, m.userId);
-        const theirs = wishes.filter((w) => w.ownerId === m.userId);
+        const doc = await ctx.db.get("users", m.userId);
+        const theirs = wishes.filter((w) => w.ownerId === m.userId && !w.archived);
         const isMe = m.userId === userId;
         // Pour soi : seulement ses propres envies, sans aucune info de réservation.
-        const visible = isMe ? theirs.filter((w) => w.addedBy === userId) : theirs;
+        const visible = isMe ? theirs.filter((w) => !isSurprise(w)) : theirs;
         return {
           ...u,
           isMe,
+          isChild: doc?.managedBy !== undefined,
+          managedByMe: doc?.managedBy === userId,
+          myListCount: doc?.managedBy === userId ? theirs.filter((w) => !isSurprise(w)).length : null,
           isOwner: m.userId === event.ownerId,
           wishCount: visible.length,
           claimedCount: isMe ? null : visible.filter((w) => claimedWishIds.has(w._id)).length,
@@ -222,7 +229,22 @@ export const join = mutation({
       .unique();
     if (!event) fail("Ce code ne correspond à aucun Noël. Vérifie-le auprès de l'organisateur.");
     if (!(await membership(ctx, event._id, userId))) {
+      const members = await ctx.db
+        .query("members")
+        .withIndex("by_event", (q) => q.eq("eventId", event._id))
+        .collect();
       await ctx.db.insert("members", { eventId: event._id, userId });
+      await notify(
+        ctx,
+        members.map((m) => m.userId),
+        {
+          actor: userId,
+          eventId: event._id,
+          kind: "member_joined",
+          text: `${await nameOf(ctx, userId)} a rejoint « ${event.title} ».`,
+          link: `/noel/${event._id}?vue=offrir&pour=${userId}`,
+        },
+      );
     }
     return event._id;
   },
@@ -234,6 +256,12 @@ export const leave = mutation({
   handler: async (ctx, { eventId }) => {
     const { userId, event } = await requireMember(ctx, eventId);
     if (event.ownerId === userId) fail("L'organisateur ne peut pas quitter son événement. Il peut le supprimer.");
+    // Les listes des enfants dont je m'occupe partent avec moi.
+    const kids = await ctx.db
+      .query("users")
+      .withIndex("by_manager", (q) => q.eq("managedBy", userId))
+      .collect();
+    for (const k of kids) if (await membership(ctx, eventId, k._id)) await removeUserFromEvent(ctx, eventId, k._id);
     await removeUserFromEvent(ctx, eventId, userId);
   },
 });
@@ -257,13 +285,13 @@ export const remove = mutation({
   },
 });
 
-async function removeUserFromEvent(ctx: MutationCtx, eventId: Id<"events">, userId: Id<"users">) {
+export async function removeUserFromEvent(ctx: MutationCtx, eventId: Id<"events">, userId: Id<"users">) {
   const wishes = await ctx.db
     .query("wishes")
     .withIndex("by_event", (q) => q.eq("eventId", eventId))
     .collect();
   for (const w of wishes) {
-    if (w.ownerId === userId || w.addedBy === userId) await deleteWish(ctx, w._id);
+    if (w.ownerId === userId || (isSurprise(w) && w.addedBy === userId)) await deleteWish(ctx, w._id);
   }
   const claims = await ctx.db
     .query("claims")

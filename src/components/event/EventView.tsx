@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { Check, Copy, MoreHorizontal, Share2, UserPlus } from "lucide-react";
+import { Baby, Check, Copy, MoreHorizontal, Plus, Share2, UserPlus } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -10,7 +10,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { countdownLabel, daysUntil, errorMessage, fromDateInput, longDate, toDateInput } from "@/lib/format";
-import { AvatarStack } from "../Avatar";
+import { Avatar, AvatarStack } from "../Avatar";
 import { Star } from "../Logo";
 import { PageLoader } from "../RequireAuth";
 import { Sheet } from "../Sheet";
@@ -30,8 +30,10 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const [childOpen, setChildOpen] = useState(false);
   const tab: Tab = params.get("vue") === "offrir" ? "offrir" : "ma-liste";
   const selected = (params.get("pour") as Id<"users"> | null) ?? null;
+  const listOf = (params.get("liste") as Id<"users"> | null) ?? null;
 
   const setParams = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params.toString());
@@ -124,7 +126,13 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
       <main id="contenu" className="mx-auto max-w-6xl px-4 pb-28 pt-10 sm:px-6" >
         <div id="panel" role="tabpanel">
           {tab === "ma-liste" ? (
-            <MyList eventId={event._id} alone={others.length === 0} onInvite={() => setInviteOpen(true)} />
+            <ListsPanel
+              event={event}
+              listOf={listOf}
+              onPick={(id) => setParams({ liste: id })}
+              onAddChild={() => setChildOpen(true)}
+              onInvite={() => setInviteOpen(true)}
+            />
           ) : (
             <GivePanel event={event} selected={selected} onSelect={(id) => setParams({ vue: "offrir", pour: id })} onInvite={() => setInviteOpen(true)} />
           )}
@@ -133,7 +141,180 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
 
       <InviteSheet open={inviteOpen} onClose={() => setInviteOpen(false)} code={event.code} title={event.title} />
       <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} event={event} />
+      <ChildSheet open={childOpen} onClose={() => setChildOpen(false)} eventId={event._id} onDone={(id) => setParams({ vue: null, liste: id })} />
     </>
+  );
+}
+
+/** « Ma liste », et celles des enfants dont je m'occupe. */
+function ListsPanel({
+  event,
+  listOf,
+  onPick,
+  onAddChild,
+  onInvite,
+}: {
+  event: EventData;
+  listOf: Id<"users"> | null;
+  onPick: (id: Id<"users"> | null) => void;
+  onAddChild: () => void;
+  onInvite: () => void;
+}) {
+  const kids = event.people.filter((p) => p.managedByMe);
+  const child = kids.find((k) => k._id === listOf);
+  const me = event.people.find((p) => p.isMe);
+  const others = event.people.filter((p) => !p.isMe);
+  const removeChild = useMutation(api.children.removeFromEvent);
+  const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+
+  return (
+    <>
+      {kids.length > 0 && (
+        <div className="-mx-4 mb-10 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div className="flex w-max items-center gap-2" role="tablist" aria-label="Quelle liste">
+            {[me, ...kids].map((p) =>
+              p ? (
+                <button
+                  key={p._id}
+                  type="button"
+                  role="tab"
+                  aria-selected={(child?._id ?? me?._id) === p._id}
+                  onClick={() => onPick(p.isMe ? null : p._id)}
+                  className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-semibold transition-colors ${
+                    (child?._id ?? me?._id) === p._id ? "bg-ink text-snow" : "bg-card text-ink shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1.5px_var(--line-strong)]"
+                  }`}
+                >
+                  <Avatar person={p} size={30} />
+                  {p.isMe ? "Ma liste" : p.name}
+                </button>
+              ) : null,
+            )}
+            <button type="button" onClick={onAddChild} className="btn btn-sm text-ink/70 hover:bg-ink/5 hover:text-ink">
+              <Plus size={15} aria-hidden /> Un enfant
+            </button>
+          </div>
+        </div>
+      )}
+
+      <MyList key={child?._id ?? "moi"} eventId={event._id} alone={others.length === 0} onInvite={onInvite} child={child} />
+
+      {child ? (
+        <div className="mt-10 flex justify-center">
+          {confirm ? (
+            <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-red-soft p-3 text-sm">
+              <span className="px-2 text-red-2">Retirer {child.name} de ce Noël ? Sa liste ici sera effacée.</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  try {
+                    await removeChild({ eventId: event._id, childId: child._id });
+                    onPick(null);
+                    toast(`${child.name} ne fait plus partie de ce Noël`);
+                  } catch (e) {
+                    toast(errorMessage(e), "error");
+                  }
+                  setConfirm(false);
+                }}
+              >
+                Retirer
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-sm text-ink/55 hover:text-red-2" onClick={() => setConfirm(true)}>
+              Retirer {child.name} de ce Noël
+            </button>
+          )}
+        </div>
+      ) : (
+        kids.length === 0 && (
+          <button
+            type="button"
+            onClick={onAddChild}
+            className="mt-10 flex w-full items-center gap-4 rounded-[24px] border border-dashed border-[var(--line-strong)] p-5 text-left transition-colors hover:border-ink/40 hover:bg-card"
+          >
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gold-soft text-ink">
+              <Baby size={20} aria-hidden />
+            </span>
+            <span>
+              <span className="block font-semibold">Des enfants trop petits pour avoir un compte ?</span>
+              <span className="block text-sm text-muted">Tiens leur liste ici. La famille la verra comme les autres.</span>
+            </span>
+          </button>
+        )
+      )}
+    </>
+  );
+}
+
+function ChildSheet({ open, onClose, eventId, onDone }: { open: boolean; onClose: () => void; eventId: Id<"events">; onDone: (id: Id<"users">) => void }) {
+  const kids = useQuery(api.children.mine, open ? { eventId } : "skip");
+  const create = useMutation(api.children.create);
+  const addToEvent = useMutation(api.children.addToEvent);
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const available = (kids ?? []).filter((k) => !k.inEvent);
+
+  return (
+    <Sheet open={open} onClose={onClose} title="La liste d’un enfant" description="Tu l’écris pour lui ou elle, les autres réservent comme d’habitude. Tu peux aussi lui offrir ses envies.">
+      {available.length > 0 && (
+        <div className="mb-6">
+          <p className="eyebrow mb-3 text-muted">Déjà dans un autre Noël</p>
+          <div className="flex flex-wrap gap-2">
+            {available.map((k) => (
+              <button
+                key={k._id}
+                type="button"
+                className="flex items-center gap-2 rounded-full bg-card py-1.5 pl-1.5 pr-4 text-sm font-semibold shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1.5px_var(--line-strong)]"
+                onClick={async () => {
+                  try {
+                    await addToEvent({ eventId, childId: k._id });
+                    toast(`${k.name} est de la fête`);
+                    onClose();
+                    onDone(k._id);
+                  } catch (e) {
+                    toast(errorMessage(e), "error");
+                  }
+                }}
+              >
+                <Avatar person={k} size={28} /> {k.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <form
+        className="grid gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            const id = await create({ eventId, name });
+            toast(`Liste de ${name.trim()} créée`);
+            setName("");
+            onClose();
+            onDone(id);
+          } catch (err) {
+            toast(errorMessage(err), "error");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label className="field">
+          <span>Son prénom</span>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} placeholder="Léo" autoComplete="off" />
+        </label>
+        <button className="btn btn-primary h-13 text-base" disabled={busy || !name.trim()}>
+          Créer sa liste
+        </button>
+      </form>
+    </Sheet>
   );
 }
 
