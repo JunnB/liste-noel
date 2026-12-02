@@ -4,7 +4,7 @@ import {
   useSignInWithUsernamePassword,
   useSignUpWithUsernamePassword,
 } from "@convex-dev/auth/methods/username-password/react";
-import { useConvexAuth, useMutation } from "convex/react";
+import { useAction, useConvexAuth, useMutation } from "convex/react";
 import { Eye, EyeOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -53,6 +53,7 @@ export function AuthForm() {
   const { signIn, pending: signingIn } = useSignInWithUsernamePassword(api.auth);
   const { signUp, pending: signingUp } = useSignUpWithUsernamePassword(api.auth);
   const setName = useMutation(api.users.setName);
+  const claimLegacy = useAction(api.legacy.claimLegacyPassword);
 
   const [name, setNameValue] = useState("");
   const [email, setEmail] = useState("");
@@ -90,7 +91,12 @@ export function AuthForm() {
         setError(describe(res.userError as UserError, "signup"));
       }
     } else {
-      const res = await signIn({ username, password });
+      let res = await signIn({ username, password });
+      // Compte de la première version : son ancien mot de passe est converti
+      // à la première connexion réussie.
+      if (res.status !== "complete" && (await claimLegacy({ username, password }).catch(() => false))) {
+        res = await signIn({ username, password });
+      }
       if (res.status !== "complete") setError(describe(res.userError as UserError, "signin"));
     }
   }

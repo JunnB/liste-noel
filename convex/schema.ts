@@ -86,6 +86,15 @@ export default defineSchema({
     .index("by_event", ["eventId"])
     .index("by_claim_user", ["claimId", "userId"]),
 
+  // Anciens mots de passe bcrypt (première version de l'app), que le composant
+  // mot de passe ne sait pas vérifier : convertis à la première connexion.
+  legacyPasswords: defineTable({
+    userId: v.id("users"),
+    username: v.string(),
+    hash: v.string(),
+    failures: v.number(),
+  }).index("by_username", ["username"]),
+
   // Les nouvelles qui s'affichent sous la cloche. Jamais rien qui dévoile
   // à quelqu'un ce qu'on lui offre.
   notifications: defineTable({

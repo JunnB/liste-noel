@@ -2,7 +2,9 @@ import { v } from "convex/values";
 import { encodePHC } from "password-hash-wasm/scrypt-encode";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation } from "./_generated/server";
+import { action, internalMutation, internalQuery } from "./_generated/server";
+import { internal } from "./_generated/api";
+import bcrypt from "bcryptjs";
 import { nextChristmasEve, uniqueCode } from "./events";
 import { cents, cleanText, cleanUrl } from "./lib";
 
@@ -68,6 +70,7 @@ export const importAll = internalMutation({
     const passwords: { userId: string; passwordHashPHC: string }[] = [];
     let newUsers = 0;
     let noPassword = 0;
+    let bcryptUsers = 0;
     let reusedUsers = 0;
 
     for (const u of args.users) {
@@ -101,7 +104,10 @@ export const importAll = internalMutation({
       newUsers++;
       const phc = u.hash ? await toPHC(u.hash) : null;
       if (phc) passwords.push({ userId: id, passwordHashPHC: phc });
-      else noPassword++;
+      else if (u.hash && /^\$2[aby]\$/.test(u.hash)) {
+        await ctx.db.insert("legacyPasswords", { userId: id, username, hash: u.hash, failures: 0 });
+        bcryptUsers++;
+      } else noPassword++;
     }
 
     const eventIds = new Map<string, Id<"events">>();
@@ -213,6 +219,7 @@ export const importAll = internalMutation({
         users: args.users.length,
         newUsers,
         noPassword,
+        bcryptUsers,
         reusedUsers,
         events: eventIds.size,
         skippedEvents,
@@ -221,5 +228,50 @@ export const importAll = internalMutation({
         group,
       },
     };
+  },
+});
+
+// Connexion avec un ancien mot de passe bcrypt : si l'identifiant n'a qu'un
+// hash bcrypt importé et que le mot de passe correspond, on le convertit en
+// mot de passe normal. Le client relance ensuite la connexion classique.
+const MAX_FAILURES = 10;
+
+export const legacyRow = internalQuery({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) =>
+    await ctx.db
+      .query("legacyPasswords")
+      .withIndex("by_username", (q) => q.eq("username", username))
+      .first(),
+});
+
+export const settleLegacy = internalMutation({
+  args: { id: v.id("legacyPasswords"), password: v.optional(v.string()) },
+  handler: async (ctx, { id, password }) => {
+    const row = await ctx.db.get("legacyPasswords", id);
+    if (!row) return false;
+    if (password === undefined) {
+      await ctx.db.patch("legacyPasswords", id, { failures: row.failures + 1 });
+      return false;
+    }
+    const res = await ctx.runMutation(components.authPassword.public._internal_dangerous_setPassword, {
+      userId: row.userId,
+      password,
+      minimumLength: 8,
+    });
+    if (!res.success) return false;
+    await ctx.db.delete("legacyPasswords", id);
+    return true;
+  },
+});
+
+export const claimLegacyPassword = action({
+  args: { username: v.string(), password: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { username, password }): Promise<boolean> => {
+    const row = await ctx.runQuery(internal.legacy.legacyRow, { username: username.trim().toLowerCase() });
+    if (!row || row.failures >= MAX_FAILURES || password.length > 200) return false;
+    const ok = await bcrypt.compare(password, row.hash);
+    return await ctx.runMutation(internal.legacy.settleLegacy, { id: row._id, password: ok ? password : undefined });
   },
 });
