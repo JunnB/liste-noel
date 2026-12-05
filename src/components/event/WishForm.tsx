@@ -56,6 +56,11 @@ export function WishForm({
           Lien <span className="font-normal text-muted">(facultatif)</span>
         </span>
         <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" autoComplete="off" />
+        {!initial && (
+          <span className="text-xs font-normal text-muted">
+            Sur téléphone, ajoute l’app à l’écran d’accueil : le bouton « Partager » d’un site l’envoie ici directement.
+          </span>
+        )}
       </label>
       <div className="grid grid-cols-[1fr_auto] gap-4">
         <label className="field">

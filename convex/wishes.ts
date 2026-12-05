@@ -267,3 +267,35 @@ export const remove = mutation({
     await deleteWish(ctx, wishId);
   },
 });
+
+/**
+ * Où ranger une envie partagée depuis un autre site : chaque Noël, avec les
+ * listes que je tiens (la mienne et celles de mes enfants qui y participent).
+ */
+export const destinations = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await currentUserId(ctx);
+    if (userId === null) return null;
+    const me = await getPublicUser(ctx, userId);
+    const kids = await ctx.db
+      .query("users")
+      .withIndex("by_manager", (q) => q.eq("managedBy", userId))
+      .collect();
+    const memberships = await ctx.db
+      .query("members")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const out = [];
+    for (const m of memberships) {
+      const event = await ctx.db.get("events", m.eventId);
+      if (!event) continue;
+      const lists = [{ ...me, isMe: true }];
+      for (const k of kids) {
+        if (await membership(ctx, event._id, k._id)) lists.push({ _id: k._id, name: k.name ?? "Sans nom", hue: k.hue ?? 12, isMe: false });
+      }
+      out.push({ _id: event._id, title: event.title, date: event.date, lists });
+    }
+    return out.sort((a, b) => a.date - b.date);
+  },
+});

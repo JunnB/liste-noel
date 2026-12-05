@@ -12,7 +12,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.replace(`/connexion?next=${encodeURIComponent(pathname)}`);
+      router.replace(`/connexion?next=${encodeURIComponent(pathname + window.location.search)}`);
     }
   }, [isLoading, isAuthenticated, pathname, router]);
 
