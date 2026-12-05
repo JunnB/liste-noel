@@ -53,7 +53,7 @@ export function GivePanel({
       <h2 id="offrir-titre" className="sr-only">
         Offrir aux autres
       </h2>
-      <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" role="tablist" aria-label="Choisir une personne">
+      <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" role="tablist" aria-label="Choisir une personne" data-tour="people">
         <div className="flex w-max gap-2">
           {others.map((p) => {
             const active = p._id === current._id;
@@ -308,7 +308,7 @@ function ClaimArea({ item, onGive }: { item: Item; onGive: (mode: "solo" | "grou
   if (!claim) {
     if (item.archived) return null;
     return (
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2" data-tour="claim">
         <button type="button" className="btn btn-ink" onClick={() => onGive("solo")}>
           <Gift size={16} aria-hidden /> Je l’offre
         </button>

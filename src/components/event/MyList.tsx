@@ -72,13 +72,13 @@ export function MyList({
         </div>
         {wishes.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            <Link href={bulkHref} className="btn btn-ghost">
+            <Link href={bulkHref} className="btn btn-ghost" data-tour="bulk-links">
               <Layers size={18} aria-hidden /> Coller plusieurs liens
             </Link>
             <Link href={`/noel/${eventId}/collage${child ? `?liste=${child._id}` : ""}`} className="btn btn-ghost">
               <Printer size={18} aria-hidden /> Collage à imprimer
             </Link>
-            <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+            <button type="button" className="btn btn-primary" data-tour="add-wish" onClick={() => setAdding(true)}>
               <Plus size={18} aria-hidden /> Ajouter une envie
             </button>
           </div>
@@ -90,6 +90,7 @@ export function MyList({
           <button
             type="button"
             onClick={() => setAdding(true)}
+            data-tour="add-wish"
             className="group flex min-h-56 flex-col justify-between rounded-[28px] border-2 border-dashed border-[var(--line-strong)] p-7 text-left transition-colors hover:border-red hover:bg-red-soft/40"
           >
             <span className="grid h-12 w-12 place-items-center rounded-full bg-red text-snow transition-transform duration-500 group-hover:rotate-90">
@@ -104,6 +105,7 @@ export function MyList({
           </button>
           <Link
             href={bulkHref}
+            data-tour="bulk-links"
             className="card group flex min-h-56 flex-col justify-between p-7 text-left"
           >
             <span className="grid h-12 w-12 place-items-center rounded-full bg-ink text-snow">

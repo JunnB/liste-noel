@@ -42,7 +42,7 @@ const users = await q(`select u.id, u.email, u.name, ${passwordFrom} as hash fro
 const kind = (h) => (!h ? "aucun" : /^\$2[aby]\$/.test(h) ? "bcrypt" : /^[0-9a-f]+:[0-9a-f]+$/i.test(h) ? "scrypt" : "inconnu");
 const kinds = users.reduce((m, u) => ((m[kind(u.hash)] = (m[kind(u.hash)] ?? 0) + 1), m), {});
 const events = await q(`
-  select e.id, e.title, e.description, e."creatorId",
+  select e.id, e.title, e.description, e."creatorId", e."createdAt",
     coalesce(array_agg(p."userId") filter (where p."userId" is not null), '{}') as participants
   from "Event" e left join "EventParticipant" p on p."eventId" = e.id
   group by e.id order by e."createdAt"`);
@@ -56,10 +56,18 @@ const contributions = await q(`
 const debts = await q(`select "itemId", "fromUserId", "toUserId", "isSettled" from "Debt"`);
 await db.end();
 
+// Un Noël de l'ancienne base n'a pas de date : on prend la veille de Noël
+// de l'année où il a été créé (le suivant s'il a été créé après le 25).
+const christmasEveOf = (d) => {
+  const t = new Date(d).getTime();
+  let year = new Date(t).getUTCFullYear();
+  if (t > Date.UTC(year, 11, 25, 23)) year += 1;
+  return Date.UTC(year, 11, 24, 12);
+};
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 const payload = {
   users: users.map((u) => clean(u)),
-  events: events.map((e) => clean(e)),
+  events: events.map(({ createdAt, ...e }) => clean({ ...e, date: christmasEveOf(createdAt) })),
   items: items.map((i) => clean(i)),
   contributions: contributions.map((c) => clean({ ...c, amount: Number(c.amount), totalPrice: c.totalPrice === null ? null : Number(c.totalPrice) })),
   debts,

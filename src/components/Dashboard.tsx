@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ArrowRight, ArrowUpRight, Gift, Plus, Ticket } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, Gift, Plus, Ticket } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import { countdownLabel, daysUntil, errorMessage, fromDateInput, greeting, longDate, money, plural, toDateInput } from "@/lib/format";
 import { AvatarStack } from "./Avatar";
+import { GuideBanner } from "./guide/GuideBanner";
 import { Star } from "./Logo";
 import { PageLoader } from "./RequireAuth";
 import { Sheet } from "./Sheet";
@@ -33,6 +34,9 @@ export function Dashboard() {
   }
 
   const soonest = events.find((e) => daysUntil(e.date) >= 0);
+  // À venir : le plus proche en tête. Passés : le plus récent en tête, repliés en bas.
+  const upcomingEvents = events.filter((e) => daysUntil(e.date) >= 0);
+  const pastEvents = events.filter((e) => daysUntil(e.date) < 0).reverse();
   // La hotte de l'accueil ne parle que des Noëls à venir ; les comptes, eux, restent tous visibles tant qu'ils ne sont pas réglés.
   const upcoming = basket ? basket.rows.filter((r) => daysUntil(r.event.date) >= 0) : [];
   const upcomingBudget = upcoming.reduce((t, r) => t + r.myAmount, 0);
@@ -60,6 +64,8 @@ export function Dashboard() {
           )}
         </motion.header>
 
+        <GuideBanner />
+
         {events.length === 0 ? (
           <EmptyState onCreate={() => setCreateOpen(true)} onJoin={() => setJoinOpen(true)} />
         ) : (
@@ -75,8 +81,13 @@ export function Dashboard() {
                 </button>
               </div>
             </div>
+            {upcomingEvents.length === 0 && (
+              <p className="mt-6 rounded-2xl border border-dashed border-[var(--line-strong)] p-5 text-muted">
+                Aucun Noël à venir. Crée le prochain ou rejoins-en un avec un code.
+              </p>
+            )}
             <ul className="mt-6 grid gap-5 md:grid-cols-2">
-              {events.map((e, i) => (
+              {upcomingEvents.map((e, i) => (
                 <motion.li
                   key={e._id}
                   initial={{ opacity: 0, y: 24 }}
@@ -87,6 +98,21 @@ export function Dashboard() {
                 </motion.li>
               ))}
             </ul>
+            {pastEvents.length > 0 && (
+              <details className="group/past mt-10">
+                <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-semibold text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+                  <ChevronRight size={18} className="transition-transform group-open/past:rotate-90" aria-hidden />
+                  Noëls passés <span className="tabular font-mono text-sm">({pastEvents.length})</span>
+                </summary>
+                <ul className="mt-5 grid gap-5 md:grid-cols-2">
+                  {pastEvents.map((e) => (
+                    <li key={e._id} className="opacity-80">
+                      <EventCard event={e} featured={false} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </>
         )}
 
@@ -157,6 +183,7 @@ function EventCard({ event, featured }: { event: EventSummary; featured: boolean
   return (
     <Link
       href={`/noel/${event._id}`}
+      data-tour="event-card"
       className={`group relative flex h-full min-h-64 flex-col justify-between overflow-hidden rounded-[28px] p-7 transition-transform duration-500 ease-[var(--ease-out-expo)] hover:-translate-y-1 ${
         featured ? "bg-ink text-snow" : "card"
       }`}
@@ -169,7 +196,7 @@ function EventCard({ event, featured }: { event: EventSummary; featured: boolean
       </div>
       <div className="mt-10">
         <h3 className="text-4xl leading-[0.95] sm:text-5xl">{event.title}</h3>
-        <p className={`mt-2 text-sm first-letter:uppercase ${featured ? "text-snow/70" : "text-muted"}`}>{longDate(event.date)}</p>
+        <p className={`mt-2 text-sm first-letter:uppercase ${featured ? "text-snow/70" : "text-muted"}`}>{longDate(event.date)} {new Date(event.date).getUTCFullYear()}</p>
       </div>
       <div className="mt-8 flex flex-wrap items-end justify-between gap-4">
         <AvatarStack people={event.people} />

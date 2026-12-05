@@ -1,6 +1,7 @@
 "use client";
 
 import { Heart } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { parseAmount } from "@/lib/format";
 
@@ -58,7 +59,10 @@ export function WishForm({
         <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" autoComplete="off" />
         {!initial && (
           <span className="text-xs font-normal text-muted">
-            Sur téléphone, ajoute l’app à l’écran d’accueil : le bouton « Partager » d’un site l’envoie ici directement.
+            Sur téléphone, ajoute l’app à l’écran d’accueil : le bouton « Partager » d’un site l’envoie ici directement.{" "}
+            <Link href="/guide?chapitre=site" className="font-semibold text-ink underline underline-offset-2">
+              Voir comment
+            </Link>
           </span>
         )}
       </label>

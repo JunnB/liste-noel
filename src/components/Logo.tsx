@@ -8,15 +8,16 @@ export function Star({ className = "" }: { className?: string }) {
   );
 }
 
-export function Logo({ tone = "ink", href = "/" }: { tone?: "ink" | "snow"; href?: string }) {
+/** compact : sur petit écran, ne garde que l’étoile (le nom reste lu par les lecteurs d’écran). */
+export function Logo({ tone = "ink", href = "/", compact = false }: { tone?: "ink" | "snow"; href?: string; compact?: boolean }) {
   return (
     <Link
       href={href}
-      className={`group inline-flex items-center gap-2 ${tone === "snow" ? "text-snow" : "text-ink"}`}
+      className={`group inline-flex shrink-0 items-center gap-2 ${tone === "snow" ? "text-snow" : "text-ink"}`}
       aria-label="Sous le sapin, accueil"
     >
       <Star className="h-5 w-5 text-gold transition-transform duration-700 ease-[var(--ease-spring)] group-hover:rotate-[72deg]" />
-      <span className="font-display text-[1.35rem] leading-none tracking-tight">
+      <span className={`whitespace-nowrap font-display text-[1.35rem] leading-none tracking-tight ${compact ? "max-[539px]:sr-only" : ""}`}>
         Sous le <em className="font-normal">sapin</em>
       </span>
     </Link>

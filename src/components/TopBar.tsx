@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
-import { Bell, BellOff, Gift, LogOut, TreePine } from "lucide-react";
+import { Bell, BellOff, CircleQuestionMark, Gift, LogOut, TreePine } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -26,14 +26,15 @@ export function TopBar({ tone = "ink" }: { tone?: "ink" | "snow" }) {
   return (
     <header className={`relative z-20 ${snow ? "text-snow" : "text-ink"}`}>
       <div className="mx-auto flex h-18 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-        <Logo tone={tone} />
-        <nav aria-label="Navigation principale" className="flex items-center gap-1 sm:gap-2">
+        <Logo tone={tone} compact />
+        <nav aria-label="Navigation principale" className="flex min-w-0 items-center gap-1 sm:gap-2">
           {links.map((l) => (
             <Link
               key={l.href}
               href={l.href}
+              data-tour={l.href === "/hotte" ? "nav-hotte" : undefined}
               aria-current={l.active ? "page" : undefined}
-              className={`btn btn-sm gap-1.5 ${
+              className={`btn btn-sm shrink-0 gap-1.5 whitespace-nowrap ${
                 l.active
                   ? snow
                     ? "bg-snow/15 text-snow"
@@ -44,15 +45,24 @@ export function TopBar({ tone = "ink" }: { tone?: "ink" | "snow" }) {
               }`}
             >
               <l.icon size={16} aria-hidden />
-              <span className="max-[380px]:sr-only">{l.label}</span>
+              <span className={l.active ? "max-[359px]:sr-only" : "max-[379px]:sr-only"}>{l.label}</span>
             </Link>
           ))}
+          <Link
+            href="/guide"
+            data-tour="nav-guide"
+            aria-label="Le petit guide"
+            title="Le petit guide"
+            className={`btn btn-icon btn-sm ${snow ? "text-snow/85 hover:bg-snow/10 hover:text-snow" : "text-ink/75 hover:bg-ink/5 hover:text-ink"}`}
+          >
+            <CircleQuestionMark size={18} aria-hidden />
+          </Link>
           {me && <NotificationsButton snow={snow} />}
           {me && (
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
-              className="ml-1 rounded-full transition-transform duration-300 hover:scale-105"
+              className="ml-1 shrink-0 rounded-full transition-transform duration-300 hover:scale-105"
               aria-label={`Mon profil (${me.name})`}
             >
               <Avatar person={me} size={36} />
