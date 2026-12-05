@@ -359,67 +359,116 @@ dialog.sheet[open]::backdrop {
   }
 }
 
-/* ——— Collage à imprimer : feuilles A4, mêmes proportions à l'écran et sur papier ——— */
+/* ——— Collage à imprimer : façon scrapbooking, feuilles A4 mêmes proportions à l'écran et sur papier ——— */
 .collage-sheet {
+  --ink-red: #c8321f;
+  --ink-green: #1f7a45;
+  --ink-blue: #2456a6;
+  --ink-gold: #c98d14;
   container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   aspect-ratio: 210 / 297;
-  padding: 6cqw 6cqw 5cqw;
-  background: #fffdf8;
-  border-radius: 10px;
+  padding: 5cqw 6cqw 5cqw 9cqw;
+  /* Page de cahier d'écolier : lignes bleues pâles, marge rouge. */
+  background-color: #fffefa;
+  background-image:
+    linear-gradient(90deg, transparent 6.6cqw, rgb(214 69 69 / 0.45) 6.6cqw, rgb(214 69 69 / 0.45) 6.85cqw, transparent 6.85cqw),
+    repeating-linear-gradient(180deg, transparent 0, transparent 3.75cqw, rgb(120 160 214 / 0.32) 3.75cqw, rgb(120 160 214 / 0.32) 3.9cqw);
+  border-radius: 6px;
   box-shadow: 0 0 0 1px var(--line), 0 18px 40px -24px rgb(15 42 32 / 0.35);
   overflow: hidden;
-  color: var(--color-ink);
+  color: #1d2b4a;
+  font-family: var(--font-hand), "Caveat", "Comic Sans MS", cursive;
 }
 .collage-head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.2cqw;
-  margin-bottom: 4cqw;
+  position: relative;
+  z-index: 1;
+  margin: 0 0 3.5cqw;
   text-align: center;
 }
 .collage-head h2 {
-  font-family: var(--font-display);
-  font-size: 6.4cqw;
-  line-height: 1.05;
-  font-style: italic;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 2.2cqw;
+  font-size: 9cqw;
+  font-weight: 700;
+  line-height: 1;
 }
-.collage-star {
-  width: 6cqw;
-  height: 6cqw;
-  color: var(--color-gold);
-  fill: var(--color-gold);
+.collage-head h2 > span:nth-child(3n + 1) {
+  color: var(--ink-red);
+  transform: rotate(-2deg) translateY(0.4cqw);
+}
+.collage-head h2 > span:nth-child(3n + 2) {
+  color: var(--ink-green);
+  transform: rotate(1.5deg);
+}
+.collage-head h2 > span:nth-child(3n) {
+  color: var(--ink-blue);
+  transform: rotate(-1deg) translateY(-0.3cqw);
+}
+.collage-head h2 > span {
+  display: inline-block;
+}
+.collage-head svg {
+  display: block;
+  width: 62%;
+  height: 2.4cqw;
+  margin: -0.4cqw auto 0;
+  color: var(--ink-gold);
 }
 .collage-grid {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;
   display: grid;
-  gap: 3cqw;
+  gap: 4cqw 4.5cqw;
 }
 .collage-tile {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  /* Ombre de papier collé, qui suit le contour découpé. */
+  filter: drop-shadow(0.35cqw 0.5cqw 0.35cqw rgb(40 30 10 / 0.28));
+}
+.collage-glued {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  transform: translate(var(--dx, 0%), var(--dy, 0%)) rotate(var(--tilt, 0deg));
+  transition: transform 0.2s ease;
+}
+.collage-tile:hover .collage-glued,
+.collage-tile:focus-visible .collage-glued {
+  transform: translate(var(--dx, 0%), var(--dy, 0%)) rotate(0deg) scale(1.02);
+}
+.collage-piece {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.4cqw;
-  padding: 2cqw;
-  border-radius: 3cqw;
+  gap: 1cqw;
+  padding: 2.2cqw 2.2cqw 1.4cqw;
   background: #fff;
-  box-shadow: 0 0 0 0.25cqw var(--color-gold-soft);
-  text-align: center;
-  cursor: pointer;
-}
-.collage-tile:hover {
-  box-shadow: 0 0 0 0.4cqw var(--color-gold);
+  clip-path: var(--cut);
 }
 .collage-img {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: grid;
-  place-items: center;
+}
+.collage-img img,
+.collage-img .collage-empty {
+  position: absolute;
+  inset: 0;
 }
 .collage-img img {
   width: 100%;
@@ -429,33 +478,126 @@ dialog.sheet[open]::backdrop {
 .collage-empty {
   display: grid;
   place-items: center;
+  align-content: center;
   gap: 1cqw;
   width: 100%;
   height: 100%;
+  border: 0.45cqw dashed rgb(29 43 74 / 0.25);
   border-radius: 2cqw;
-  background: var(--color-paper);
-  color: rgb(15 42 32 / 0.35);
-  font-size: 2.6cqw;
-  font-weight: 600;
+  color: rgb(29 43 74 / 0.4);
+  font-size: 3.4cqw;
 }
 .collage-empty svg {
   width: 9cqw;
   height: 9cqw;
 }
 .collage-title {
-  font-family: var(--font-display);
-  font-size: 2.9cqw;
-  line-height: 1.15;
+  font-size: 4.2cqw;
+  font-weight: 700;
+  line-height: 0.95;
+  text-align: center;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  padding-bottom: 0.3cqw;
+}
+.collage-sheet[data-small] .collage-title {
+  font-size: 3.6cqw;
+}
+.ink-red {
+  color: var(--ink-red);
+}
+.ink-green {
+  color: var(--ink-green);
+}
+.ink-blue {
+  color: var(--ink-blue);
+}
+.ink-gold {
+  color: var(--ink-gold);
+}
+/* Bout de scotch décoratif (masking tape) aux bords déchirés en zigzag. */
+.collage-tape {
+  position: absolute;
+  top: -1.6cqw;
+  left: var(--left, 50%);
+  width: min(42%, 17cqw);
+  height: 4cqw;
+  transform: translateX(-50%) rotate(var(--angle, 0deg));
+  background-color: var(--tape);
+  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.28) 0 0.8cqw, transparent 0.8cqw 1.6cqw);
+  opacity: 0.82;
+  clip-path: polygon(0 0, 4% 15%, 0 30%, 4% 45%, 0 60%, 4% 75%, 0 90%, 3% 100%, 97% 100%, 100% 88%, 96% 74%, 100% 60%, 96% 46%, 100% 32%, 96% 18%, 100% 4%, 98% 0);
+}
+.tape-red {
+  --tape: #e5604c;
+}
+.tape-green {
+  --tape: #5aa874;
+}
+.tape-gold {
+  --tape: #f0c04f;
+}
+.tape-blue {
+  --tape: #6f9fd8;
+}
+.tape-pink {
+  --tape: #ef8fb0;
+}
+/* Gommette collée sur un coin de la photo. */
+.collage-sticker {
+  position: absolute;
+  width: 7cqw;
+  height: 7cqw;
+}
+.collage-sticker svg {
+  width: 100%;
+  height: 100%;
+}
+.collage-sticker[data-corner="tl"] {
+  top: -2.4cqw;
+  left: -2.4cqw;
+  transform: rotate(-12deg);
+}
+.collage-sticker[data-corner="tr"] {
+  top: -2.4cqw;
+  right: -2.4cqw;
+  transform: rotate(14deg);
+}
+.collage-sticker[data-corner="bl"] {
+  bottom: -2cqw;
+  left: -2.2cqw;
+  transform: rotate(8deg);
+}
+.collage-sticker[data-corner="br"] {
+  bottom: -2cqw;
+  right: -2.2cqw;
+  transform: rotate(-10deg);
+}
+/* Dessins au feutre dans les marges. */
+.collage-doodle {
+  position: absolute;
+  z-index: 0;
+  width: var(--size);
+  height: var(--size);
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%) rotate(var(--rot));
+  pointer-events: none;
+}
+.collage-doodle svg {
+  width: 100%;
+  height: 100%;
 }
 .collage-foot {
-  margin-top: 2.5cqw;
+  position: relative;
+  z-index: 1;
+  margin-top: 2cqw;
   text-align: center;
-  font-size: 2.2cqw;
-  color: rgb(15 42 32 / 0.45);
+  font-size: 3.6cqw;
+  font-weight: 700;
+  color: rgb(29 43 74 / 0.55);
 }
 
 @media print {
@@ -483,7 +625,7 @@ dialog.sheet[open]::backdrop {
   .collage-sheet:last-child {
     break-after: auto;
   }
-  .collage-tile:hover {
-    box-shadow: 0 0 0 0.25cqw var(--color-gold-soft);
+  .collage-tile:hover .collage-glued {
+    transform: translate(var(--dx, 0%), var(--dy, 0%)) rotate(var(--tilt, 0deg));
   }
 }

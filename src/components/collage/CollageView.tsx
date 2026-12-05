@@ -1,10 +1,10 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Camera, EyeOff, Gift, ImagePlus, Link2, Printer, RotateCcw, Star } from "lucide-react";
+import { ArrowLeft, Camera, EyeOff, Gift, ImagePlus, Link2, Printer, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { errorMessage } from "@/lib/format";
@@ -13,8 +13,10 @@ import { Sheet } from "../Sheet";
 import { TopBar } from "../TopBar";
 import { useToast } from "../Toast";
 import { AskAi } from "./AskAi";
+import { DoodleSvg, Squiggle, StickerSvg } from "./drawings";
 import { paginate } from "./layout";
 import { shrinkImage } from "./photo";
+import { scrapLook, sheetDoodles } from "./scrap";
 
 type Wish = { _id: Id<"wishes">; title: string; image?: string; manualImage: boolean; url?: string };
 
@@ -121,39 +123,83 @@ export function CollageView({ eventId }: { eventId: Id<"events"> }) {
           <p className="mt-10 text-muted print:hidden">Rien à imprimer pour l’instant.</p>
         ) : (
           <div className="mt-8 grid gap-6 print:mt-0 print:block">
-            {pages.map((page, i) => (
-              <section key={i} className="collage-sheet" aria-label={`Feuille ${i + 1}`}>
-                {i === 0 && (
-                  <header className="collage-head">
-                    <Star className="collage-star" aria-hidden />
-                    <h2>{title}</h2>
-                  </header>
-                )}
-                <div className="collage-grid" style={{ gridTemplateColumns: `repeat(${page.grid.cols}, 1fr)`, gridTemplateRows: `repeat(${page.grid.rows}, 1fr)` }}>
-                  {page.items.map((w) => (
-                    <button key={w._id} type="button" className="collage-tile" onClick={() => setEditing(w)} aria-label={`Photo de « ${w.title} »`}>
-                      <span className="collage-img">
-                        {w.image ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={w.image} alt="" referrerPolicy="no-referrer" />
-                        ) : (
-                          <span className="collage-empty">
-                            <Gift aria-hidden />
-                            <span className="print:hidden">Ajouter une photo</span>
-                          </span>
-                        )}
-                      </span>
-                      <span className="collage-title">{w.title}</span>
-                    </button>
+            {pages.map((page, i) => {
+              const lastRow = page.items.length % page.grid.cols;
+              const firstOfLastRow = lastRow === 0 ? -1 : page.items.length - lastRow;
+              return (
+                <section key={i} className="collage-sheet" data-small={page.grid.cols * page.grid.rows > 6 ? "" : undefined} aria-label={`Feuille ${i + 1}`}>
+                  {sheetDoodles(`${eventId}:${i}`, i === 0).map((d, k) => (
+                    <span
+                      key={k}
+                      className={`collage-doodle ink-${d.color}`}
+                      style={{ "--x": `${d.x}%`, "--y": `${d.y}%`, "--size": `${d.size}cqw`, "--rot": `${d.rot}deg` } as CSSProperties}
+                    >
+                      <DoodleSvg kind={d.kind} />
+                    </span>
                   ))}
-                </div>
-                {pages.length > 1 && (
-                  <footer className="collage-foot">
-                    {i + 1} / {pages.length}
-                  </footer>
-                )}
-              </section>
-            ))}
+                  {i === 0 && (
+                    <header className="collage-head">
+                      <h2>
+                        {title.split(/\s+/).filter(Boolean).map((word, k) => (
+                          <span key={k}>{word}</span>
+                        ))}
+                      </h2>
+                      <Squiggle />
+                    </header>
+                  )}
+                  <div className="collage-grid" style={{ gridTemplateColumns: `repeat(${page.grid.cols}, 1fr)`, gridTemplateRows: `repeat(${page.grid.rows}, 1fr)` }}>
+                    {page.items.map((w, k) => {
+                      const look = scrapLook(w._id, k);
+                      // Dernière ligne incomplète : on la centre plutôt que de tout tasser à gauche.
+                      const start = k === firstOfLastRow ? Math.floor((page.grid.cols - lastRow) / 2) + 1 : undefined;
+                      return (
+                        <button
+                          key={w._id}
+                          type="button"
+                          className="collage-tile"
+                          style={start ? { gridColumnStart: start } : undefined}
+                          onClick={() => setEditing(w)}
+                          aria-label={`Photo de « ${w.title} »`}
+                        >
+                          <span
+                            className="collage-glued"
+                            style={{ "--tilt": `${look.tilt}deg`, "--dx": `${look.dx}%`, "--dy": `${look.dy}%`, "--cut": look.cut } as CSSProperties}
+                          >
+                            <span className="collage-piece">
+                              <span className="collage-img">
+                                {w.image ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={w.image} alt="" referrerPolicy="no-referrer" />
+                                ) : (
+                                  <span className="collage-empty">
+                                    <Gift aria-hidden />
+                                    <span className="print:hidden">Ajouter une photo</span>
+                                  </span>
+                                )}
+                              </span>
+                              <span className={`collage-title ink-${look.ink}`}>{w.title}</span>
+                            </span>
+                            {look.tape && (
+                              <span className={`collage-tape tape-${look.tape.color}`} style={{ "--angle": `${look.tape.angle}deg`, "--left": `${look.tape.left}%` } as CSSProperties} />
+                            )}
+                            {look.sticker && (
+                              <span className={`collage-sticker ink-${look.sticker.color}`} data-corner={look.sticker.corner}>
+                                <StickerSvg kind={look.sticker.kind} />
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {pages.length > 1 && (
+                    <footer className="collage-foot">
+                      {i + 1} / {pages.length}
+                    </footer>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
 

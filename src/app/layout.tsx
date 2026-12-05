@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import { Caveat, Fraunces, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 
@@ -10,6 +10,8 @@ const fraunces = Fraunces({
   style: ["normal", "italic"],
   display: "swap",
 });
+// Écriture à la main du collage à imprimer.
+const caveat = Caveat({ subsets: ["latin"], variable: "--font-hand", weight: ["500", "700"], display: "swap" });
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
 
@@ -35,7 +37,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr" className={`${fraunces.variable} ${geist.variable} ${geistMono.variable}`}>
+    <html lang="fr" className={`${fraunces.variable} ${caveat.variable} ${geist.variable} ${geistMono.variable}`}>
       <body>
         <a
           href="#contenu"
