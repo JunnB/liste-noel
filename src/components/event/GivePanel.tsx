@@ -454,7 +454,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
             </span>
           )}
         </p>
-        {mine && !claim.isBuyer && !claim.purchased && !someoneSettled && (
+        {!claim.isBuyer && !claim.purchased && !someoneSettled && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={takeOver}>
             C’est moi qui l’achète
           </button>
@@ -474,11 +474,18 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
               </button>
             </>
           ) : (
-            claim.remaining > 0 && (
-              <button type="button" className={`btn ${priority ? "btn-primary" : "btn-ink btn-sm"}`} onClick={() => onGive("join")}>
-                Participer
-              </button>
-            )
+            <>
+              {claim.remaining > 0 && (
+                <button type="button" className={`btn ${priority ? "btn-primary" : "btn-ink btn-sm"}`} onClick={() => onGive("join")}>
+                  Participer
+                </button>
+              )}
+              {claim.isBuyer && (
+                <button type="button" className="btn btn-sm text-ink/60 hover:text-red" onClick={leaveIt}>
+                  Me retirer
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

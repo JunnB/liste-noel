@@ -88,6 +88,7 @@ try {
   await A.page.locator("dialog[open]").getByRole("button", { name: "Créer sa liste" }).click();
   await A.page.getByRole("heading", { name: /La liste de Léo/ }).waitFor();
   await addWish(A, { title: "Un camion de pompiers", price: "35" });
+  await addWish(A, { title: "Une draisienne", price: "150" });
   await shot(A, "06b-liste-enfant");
   await A.page.getByRole("tablist", { name: "Quelle liste" }).getByRole("tab", { name: "Ma liste" }).click();
   await A.page.getByRole("heading", { name: "Une théière en fonte" }).waitFor();
@@ -212,6 +213,26 @@ try {
   await A.page.getByRole("tab", { name: /Offrir/ }).click();
   await A.page.getByRole("heading", { name: /Pour Léa/ }).waitFor();
   await shot(A, "13-junior-offre-a-lea");
+  // Cas réel : Paul lance un cadeau commun pour Léo et met 100 €, mais c'est
+  // Junior (qui tient la liste de Léo) qui l'achète. Paul voit qu'il lui doit 100 €.
+  await C.page.getByRole("tab", { name: /Léo/ }).click();
+  const draisC = C.page.locator("article", { hasText: "Une draisienne" });
+  await draisC.getByRole("button", { name: "À plusieurs" }).click();
+  const gd = C.page.locator("dialog[open]");
+  await gd.getByLabel(/Prix réel/).fill("150");
+  await gd.getByLabel("Ta part").fill("100");
+  await gd.getByRole("button", { name: "Lancer le cadeau commun" }).click();
+  await draisC.getByText("C’est toi qui achètes.").waitFor();
+  await A.page.locator("#panel").getByRole("tab", { name: /Léo/ }).click();
+  const draisA = A.page.locator("article", { hasText: "Une draisienne" });
+  await draisA.getByText("Paul achète le cadeau.").waitFor();
+  await draisA.getByRole("button", { name: "C’est moi qui l’achète" }).click();
+  await draisA.getByText("C’est toi qui achètes.").waitFor();
+  await draisA.getByText(/Les autres te remboursent 100/).waitFor();
+  await shot(A, "13b-junior-achete-pour-leo");
+  await draisC.getByText("Junior achète le cadeau.").waitFor();
+  await draisC.getByText(/Tu lui rembourseras 100/).waitFor();
+  log("Junior achète le cadeau commun de Léo OK");
   await A.page.goto(BASE + "/");
   await A.page.getByRole("heading", { name: "Mes Noëls" }).waitFor();
   await shot(A, "14-dashboard");
