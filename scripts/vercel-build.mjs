@@ -42,6 +42,18 @@ try {
   console.warn("Aperçus : rattrapage non lancé.");
 }
 
+// Prix des envies ajoutées par lien : PRICE_SCAN=dry fait le bilan sans rien
+// écrire (visible dans les logs du build), PRICE_SCAN=apply remplit les prix
+// vides. Sans gravité si ça échoue.
+if (process.env.PRICE_SCAN === "dry" || process.env.PRICE_SCAN === "apply") {
+  try {
+    const apply = process.env.PRICE_SCAN === "apply";
+    execSync(`npx convex run priceScan:scan '${JSON.stringify({ apply })}'`, { stdio: "inherit" });
+  } catch {
+    console.warn("Prix : rattrapage non lancé.");
+  }
+}
+
 // 2. Construit Next.js avec l'URL du déploiement Convex correspondant.
 execSync(
   'npx convex deploy --codegen disable --cmd "npm run build" --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL',

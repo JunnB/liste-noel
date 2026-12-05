@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { domainOf, errorMessage } from "@/lib/format";
+import { domainOf, errorMessage, money, parseAmount } from "@/lib/format";
 import { sharedLink, sharedTitle, wishName } from "@/lib/share";
 import { PageLoader } from "./RequireAuth";
 import { TopBar } from "./TopBar";
@@ -53,7 +53,7 @@ export function ShareView() {
   const toast = useToast();
   const destinations = useDestinations();
   const add = useMutation(api.wishes.add);
-  const update = useMutation(api.wishes.update);
+  const quickEdit = useMutation(api.wishes.quickEdit);
   const remove = useMutation(api.wishes.remove);
 
   const key = params.toString();
@@ -148,10 +148,20 @@ export function ShareView() {
             showEvent={destinations.length > 1}
             onRename={async (t) => {
               try {
-                await update({ wishId: done.wishId, title: t, url: initial.url });
+                await quickEdit({ wishId: done.wishId, title: t });
                 const record = { ...done, title: t };
                 writeDone(record);
                 setDone(record);
+                return true;
+              } catch (e) {
+                toast(errorMessage(e), "error");
+                return false;
+              }
+            }}
+            onPrice={async (price) => {
+              try {
+                await quickEdit({ wishId: done.wishId, price });
+                toast("Prix ajouté");
                 return true;
               } catch (e) {
                 toast(errorMessage(e), "error");
@@ -199,6 +209,7 @@ function DoneCard({
   dest,
   showEvent,
   onRename,
+  onPrice,
   onUndo,
   onMove,
 }: {
@@ -206,11 +217,14 @@ function DoneCard({
   dest: Destination;
   showEvent: boolean;
   onRename: (t: string) => Promise<boolean>;
+  onPrice: (price: number) => Promise<boolean>;
   onUndo: () => void;
   onMove: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(done.title);
+  const [price, setPrice] = useState("");
+  const [priceSaved, setPriceSaved] = useState(false);
   return (
     <>
       <div className="mt-6 grid place-items-center text-center">
@@ -244,6 +258,28 @@ function DoneCard({
               <Pencil size={16} />
             </button>
           </div>
+        )}
+        {priceSaved ? (
+          <p className="mt-3 text-sm text-muted">Prix : {money(parseAmount(price))}</p>
+        ) : (
+          <form
+            className="mt-3 flex items-center gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const p = parseAmount(price);
+              if (p && (await onPrice(p))) setPriceSaved(true);
+            }}
+          >
+            <div className="relative flex-1">
+              <input className="input pr-9" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="Prix (facultatif)" aria-label="Prix" />
+              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted" aria-hidden>
+                €
+              </span>
+            </div>
+            <button type="submit" className="btn btn-ghost btn-sm" disabled={!parseAmount(price)}>
+              Ajouter le prix
+            </button>
+          </form>
         )}
         <div className="mt-4 flex flex-wrap gap-2 text-sm">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onMove}>

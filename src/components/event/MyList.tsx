@@ -153,7 +153,13 @@ export function MyList({
                     <h3 className="font-display text-2xl leading-tight">{w.title}</h3>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-                    {w.price !== undefined && <span className="tabular font-mono">{money(w.price)}</span>}
+                    {w.price !== undefined ? (
+                      <span className="tabular font-mono">{money(w.price)}</span>
+                    ) : (
+                      <button type="button" onClick={() => setEditing(w)} className="chip bg-gold-soft/70 px-2 py-0.5 text-xs font-semibold text-ink hover:bg-gold-soft">
+                        + prix
+                      </button>
+                    )}
                     {w.url && (
                       <a href={w.url} target="_blank" rel="noopener noreferrer" className="link-underline inline-flex items-center gap-1 text-ink">
                         {domainOf(w.url)} <ArrowUpRight size={13} aria-hidden />
