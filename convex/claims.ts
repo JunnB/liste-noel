@@ -340,8 +340,8 @@ export const myBasket = query({
 
     const rows: Row[] = [];
     // Dettes : ce que je dois (je ne suis pas l'acheteur) et ce qu'on me doit.
-    const iOwe: { shareId: Id<"shares">; to: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventTitle: string }[] = [];
-    const owedToMe: { shareId: Id<"shares">; from: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventTitle: string }[] = [];
+    const iOwe: { shareId: Id<"shares">; to: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventId: Id<"events">; eventTitle: string }[] = [];
+    const owedToMe: { shareId: Id<"shares">; from: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventId: Id<"events">; eventTitle: string }[] = [];
 
     for (const claimId of claimIds) {
       const claim = await ctx.db.get("claims", claimId);
@@ -386,10 +386,11 @@ export const myBasket = query({
               amount: s.amount,
               wishTitle: wish.title,
               settled: s.settled,
+              eventId: event._id,
               eventTitle: event.title,
             });
           } else if (s.userId === userId) {
-            iOwe.push({ shareId: s._id, to: buyer, amount: s.amount, wishTitle: wish.title, settled: s.settled, eventTitle: event.title });
+            iOwe.push({ shareId: s._id, to: buyer, amount: s.amount, wishTitle: wish.title, settled: s.settled, eventId: event._id, eventTitle: event.title });
           }
         }
       }

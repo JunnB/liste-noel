@@ -33,6 +33,10 @@ export function Dashboard() {
   }
 
   const soonest = events.find((e) => daysUntil(e.date) >= 0);
+  // La hotte de l'accueil ne parle que des Noëls à venir ; les comptes, eux, restent tous visibles tant qu'ils ne sont pas réglés.
+  const upcoming = basket ? basket.rows.filter((r) => daysUntil(r.event.date) >= 0) : [];
+  const upcomingBudget = upcoming.reduce((t, r) => t + r.myAmount, 0);
+  const upcomingToBuy = upcoming.filter((r) => r.isBuyer && !r.purchased).length;
 
   return (
     <>
@@ -86,7 +90,7 @@ export function Dashboard() {
           </>
         )}
 
-        {basket && basket.rows.length > 0 && (
+        {basket && (upcoming.length > 0 || basket.totals.owedToMe > 0 || basket.totals.iOwe > 0) && (
           <motion.section
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
@@ -104,16 +108,24 @@ export function Dashboard() {
                     Ma hotte
                   </h2>
                   <p className="text-muted">
-                    {plural(basket.rows.length, "cadeau", "cadeaux")} à offrir
-                    {basket.totals.toBuy > 0 && <> · {plural(basket.totals.toBuy, "reste", "restent")} à acheter</>}
+                    {upcoming.length > 0 ? (
+                      <>
+                        {plural(upcoming.length, "cadeau", "cadeaux")} à offrir pour {soonest && upcoming.every((r) => r.event._id === soonest._id) ? `« ${soonest.title} »` : "les Noëls à venir"}
+                        {upcomingToBuy > 0 && <> · {plural(upcomingToBuy, "reste", "restent")} à acheter</>}
+                      </>
+                    ) : (
+                      <>Des comptes restent à régler</>
+                    )}
                   </p>
                 </div>
               </div>
               <dl className="flex gap-8 text-sm">
-                <div>
-                  <dt className="text-muted">Mon budget</dt>
-                  <dd className="tabular font-display text-2xl">{money(basket.totals.budget)}</dd>
-                </div>
+                {upcoming.length > 0 && (
+                  <div>
+                    <dt className="text-muted">Ma dépense</dt>
+                    <dd className="tabular font-display text-2xl">{money(upcomingBudget)}</dd>
+                  </div>
+                )}
                 {basket.totals.owedToMe > 0 && (
                   <div>
                     <dt className="text-muted">On me doit</dt>
