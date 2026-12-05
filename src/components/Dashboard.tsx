@@ -10,6 +10,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import { countdownLabel, daysUntil, errorMessage, fromDateInput, greeting, longDate, money, plural, toDateInput } from "@/lib/format";
 import { AvatarStack } from "./Avatar";
+import { GuideBanner } from "./guide/GuideBanner";
 import { Star } from "./Logo";
 import { PageLoader } from "./RequireAuth";
 import { Sheet } from "./Sheet";
@@ -55,6 +56,8 @@ export function Dashboard() {
             </p>
           )}
         </motion.header>
+
+        <GuideBanner />
 
         {events.length === 0 ? (
           <EmptyState onCreate={() => setCreateOpen(true)} onJoin={() => setJoinOpen(true)} />

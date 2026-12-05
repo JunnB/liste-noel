@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
-import { Bell, BellOff, Gift, LogOut, TreePine } from "lucide-react";
+import { Bell, BellOff, CircleQuestionMark, Gift, LogOut, TreePine } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -47,6 +47,14 @@ export function TopBar({ tone = "ink" }: { tone?: "ink" | "snow" }) {
               <span className="max-[380px]:sr-only">{l.label}</span>
             </Link>
           ))}
+          <Link
+            href="/guide"
+            aria-label="Le petit guide"
+            title="Le petit guide"
+            className={`btn btn-icon btn-sm ${snow ? "text-snow/85 hover:bg-snow/10 hover:text-snow" : "text-ink/75 hover:bg-ink/5 hover:text-ink"}`}
+          >
+            <CircleQuestionMark size={18} aria-hidden />
+          </Link>
           {me && <NotificationsButton snow={snow} />}
           {me && (
             <button
