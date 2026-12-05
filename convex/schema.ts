@@ -57,6 +57,10 @@ export default defineSchema({
     // Nom deviné depuis le lien (partage rapide, collage) : remplacé par le
     // vrai nom de la page si on arrive à la lire.
     autoTitle: v.optional(v.boolean()),
+    // Photo choisie à la main (envoyée depuis le téléphone, ou adresse
+    // d'image collée) : prioritaire, jamais remplacée par l'aperçu.
+    photoId: v.optional(v.id("_storage")),
+    manualImage: v.optional(v.boolean()),
   })
     .index("by_event", ["eventId"])
     .index("by_event_owner", ["eventId", "ownerId"]),

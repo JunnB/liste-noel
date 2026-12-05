@@ -105,6 +105,8 @@ export async function deleteWish(ctx: MutationCtx, wishId: Id<"wishes">) {
     .withIndex("by_wish", (q) => q.eq("wishId", wishId))
     .collect();
   for (const c of claims) await deleteClaim(ctx, c._id);
+  const wish = await ctx.db.get("wishes", wishId);
+  if (wish?.photoId) await ctx.storage.delete(wish.photoId);
   await ctx.db.delete("wishes", wishId);
 }
 

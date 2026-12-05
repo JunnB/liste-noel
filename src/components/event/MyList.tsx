@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ArrowUpRight, EyeOff, Heart, Layers, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpRight, EyeOff, Heart, Layers, Pencil, Plus, Printer, Trash2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -74,6 +74,9 @@ export function MyList({
           <div className="flex flex-wrap gap-2">
             <Link href={bulkHref} className="btn btn-ghost">
               <Layers size={18} aria-hidden /> Coller plusieurs liens
+            </Link>
+            <Link href={`/noel/${eventId}/collage${child ? `?liste=${child._id}` : ""}`} className="btn btn-ghost">
+              <Printer size={18} aria-hidden /> Collage à imprimer
             </Link>
             <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
               <Plus size={18} aria-hidden /> Ajouter une envie

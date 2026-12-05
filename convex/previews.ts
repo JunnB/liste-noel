@@ -194,6 +194,8 @@ export const savePreview = internalMutation({
     const wish = await ctx.db.get("wishes", wishId);
     // Le lien a pu changer entre-temps : on n'écrase pas un aperçu plus récent.
     if (!wish || wish.url !== url) return;
+    // Photo choisie à la main entre-temps : seul le nom peut encore changer.
+    if (wish.manualImage) image = wish.image;
     await ctx.db.patch("wishes", wishId, {
       image,
       previewOf: url,
@@ -219,7 +221,7 @@ export const backfill = internalMutation({
   handler: async (ctx) => {
     let n = 0;
     for await (const w of ctx.db.query("wishes")) {
-      if (!w.url || w.image || w.archived || (w.previewVersion ?? 1) >= PREVIEW_VERSION) continue;
+      if (!w.url || w.image || w.manualImage || w.archived || (w.previewVersion ?? 1) >= PREVIEW_VERSION) continue;
       await ctx.db.patch("wishes", w._id, { previewVersion: PREVIEW_VERSION });
       await ctx.scheduler.runAfter(n * 400, internal.previews.fetchPreview, { wishId: w._id, url: w.url });
       n++;

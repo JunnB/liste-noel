@@ -51,6 +51,8 @@ function cleanWish(args: {
 /** Relance la recherche d'aperçu si le lien a changé. */
 async function schedulePreview(ctx: MutationCtx, wishId: Id<"wishes">, url: string | undefined, previous?: Doc<"wishes">) {
   if (url === previous?.url && (previous?.previewOf === url || !url)) return;
+  // Image choisie à la main : on n'y touche pas.
+  if (previous?.manualImage) return;
   if (!url) {
     if (previous?.image || previous?.previewOf) await ctx.db.patch("wishes", wishId, { image: undefined, previewOf: undefined });
     return;
@@ -84,6 +86,7 @@ export const myList = query({
         price: w.price,
         note: w.note,
         image: w.image,
+        manualImage: w.manualImage ?? false,
         favorite: w.favorite ?? false,
         _creationTime: w._creationTime,
       }))
@@ -313,6 +316,58 @@ export const remove = mutation({
       }
     }
     await deleteWish(ctx, wishId);
+  },
+});
+
+/** Adresse d'envoi pour la photo d'une envie (prise ou choisie sur le téléphone). */
+export const photoUploadUrl = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    await requireUser(ctx);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+async function replaceImage(ctx: MutationCtx, wish: Doc<"wishes">, image: string | undefined, photoId?: Id<"_storage">) {
+  if (wish.photoId && wish.photoId !== photoId) await ctx.storage.delete(wish.photoId);
+  await ctx.db.patch("wishes", wish._id, { image, photoId, manualImage: image ? true : undefined });
+}
+
+export const setPhoto = mutation({
+  args: { wishId: v.id("wishes"), storageId: v.id("_storage") },
+  handler: async (ctx, { wishId, storageId }) => {
+    const { wish } = await requireEditable(ctx, wishId);
+    const meta = await ctx.db.system.get(storageId);
+    if (!meta || !(meta.contentType ?? "").startsWith("image/") || meta.size > 8_000_000) {
+      await ctx.storage.delete(storageId);
+      fail("Choisis une image de moins de 8 Mo.");
+    }
+    const url = await ctx.storage.getUrl(storageId);
+    if (!url) fail("La photo n'a pas pu être enregistrée.");
+    await replaceImage(ctx, wish, url, storageId);
+  },
+});
+
+/** Une image trouvée ailleurs (appui long → « Copier l'adresse de l'image »). */
+export const setImageUrl = mutation({
+  args: { wishId: v.id("wishes"), url: v.string() },
+  handler: async (ctx, { wishId, url }) => {
+    const { wish } = await requireEditable(ctx, wishId);
+    const clean = cleanUrl(url);
+    if (!clean || !clean.startsWith("https://")) fail("Colle une adresse d'image qui commence par https://");
+    await replaceImage(ctx, wish, clean.slice(0, 2000));
+  },
+});
+
+/** Revenir à l'image trouvée automatiquement. */
+export const resetImage = mutation({
+  args: { wishId: v.id("wishes") },
+  handler: async (ctx, { wishId }) => {
+    const { wish } = await requireEditable(ctx, wishId);
+    await replaceImage(ctx, wish, undefined);
+    await ctx.db.patch("wishes", wishId, { previewOf: undefined });
+    if (wish.url) await ctx.scheduler.runAfter(0, internal.previews.fetchPreview, { wishId, url: wish.url });
   },
 });
 
