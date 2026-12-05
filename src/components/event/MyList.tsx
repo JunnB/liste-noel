@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ArrowUpRight, EyeOff, Heart, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpRight, EyeOff, Heart, Layers, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { api } from "@convex/_generated/api";
@@ -46,6 +47,8 @@ export function MyList({
     }
   };
 
+  const bulkHref = `/partager/plusieurs?noel=${eventId}${child ? `&liste=${child._id}` : ""}`;
+
   if (wishes === undefined) return <ListSkeleton />;
   if (wishes === null) return null;
 
@@ -68,9 +71,14 @@ export function MyList({
           </p>
         </div>
         {wishes.length > 0 && (
-          <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-            <Plus size={18} aria-hidden /> Ajouter une envie
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link href={bulkHref} className="btn btn-ghost">
+              <Layers size={18} aria-hidden /> Coller plusieurs liens
+            </Link>
+            <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+              <Plus size={18} aria-hidden /> Ajouter une envie
+            </button>
+          </div>
         )}
       </div>
 
@@ -91,6 +99,18 @@ export function MyList({
               </span>
             </span>
           </button>
+          <Link
+            href={bulkHref}
+            className="card group flex min-h-56 flex-col justify-between p-7 text-left"
+          >
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-ink text-snow">
+              <Layers aria-hidden size={20} />
+            </span>
+            <span>
+              <span className="block font-display text-3xl">Coller plusieurs liens</span>
+              <span className="mt-1 block text-muted">Copie les liens au fil de ta visite sur un site, puis colle-les tous d’un coup.</span>
+            </span>
+          </Link>
           {alone && !child && (
             <button
               type="button"
