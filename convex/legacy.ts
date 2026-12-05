@@ -30,6 +30,8 @@ const event = v.object({
   description: v.optional(v.string()),
   creatorId: v.string(),
   participants: v.array(v.string()),
+  // Jour J d'origine (timestamp ms) : la veille de Noël de l'année du Noël.
+  date: v.optional(v.number()),
 });
 const item = v.object({
   id: v.string(),
@@ -128,7 +130,7 @@ export const importAll = internalMutation({
         note: cleanText(e.description, 280),
         ownerId,
         code: await uniqueCode(ctx),
-        date: nextChristmasEve(Date.now()),
+        date: e.date ?? nextChristmasEve(Date.now()),
         legacyId: e.id,
       });
       eventIds.set(e.id, eventId);
@@ -235,6 +237,30 @@ export const importAll = internalMutation({
 // hash bcrypt importé et que le mot de passe correspond, on le convertit en
 // mot de passe normal. Le client relance ensuite la connexion classique.
 const MAX_FAILURES = 10;
+
+/**
+ * Remet à leur vraie année les Noëls importés : le premier import leur a
+ * donné à tous le Noël à venir. Ne touche qu'aux Noëls dont la date est
+ * encore celle posée par l'import (jamais modifiée à la main). Rejouable.
+ */
+export const fixEventDates = internalMutation({
+  args: { events: v.array(v.object({ id: v.string(), date: v.number() })) },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    let fixed = 0;
+    for (const e of args.events) {
+      const event = await ctx.db
+        .query("events")
+        .withIndex("by_legacy", (q) => q.eq("legacyId", e.id))
+        .first();
+      if (!event || event.date === e.date) continue;
+      if (event.date !== nextChristmasEve(event._creationTime)) continue;
+      await ctx.db.patch("events", event._id, { date: e.date });
+      fixed++;
+    }
+    return fixed;
+  },
+});
 
 export const legacyRow = internalQuery({
   args: { username: v.string() },

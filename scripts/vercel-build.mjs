@@ -20,6 +20,16 @@ if (process.env.LEGACY_IMPORT === "1" || process.env.LEGACY_IMPORT === "dry") {
   execSync("node scripts/legacy-import.mjs", { stdio: "inherit" });
 }
 
+// Anciens Noëls importés avec la date du Noël à venir : on les remet à leur
+// année. Sans effet une fois fait ; sans gravité si ça échoue.
+if (process.env.POSTGRES_URL_NON_POOLING || process.env.LEGACY_DATABASE_URL) {
+  try {
+    execSync("node scripts/legacy-dates.mjs", { stdio: "inherit" });
+  } catch {
+    console.warn("Dates des anciens Noëls : correction non lancée.");
+  }
+}
+
 // Aperçus manquants (envies importées, sites mieux reconnus) : cherchés en
 // tâche de fond. Sans gravité si ça échoue.
 try {
