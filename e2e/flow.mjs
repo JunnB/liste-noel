@@ -256,6 +256,10 @@ try {
   await A.page.locator("dialog[open]").getByRole("button", { name: "Retirer" }).click();
   await A.page.getByRole("heading", { name: "Un vinyle de Barbara" }).waitFor({ state: "detached" });
   await B.page.goto(eventUrl + "?vue=offrir");
+  // Léo a un cadeau commun à compléter : il passe en tête des personnes.
+  const firstTab = B.page.getByRole("tablist", { name: "Choisir une personne" }).getByRole("tab").first();
+  await firstTab.filter({ hasText: "Léo" }).filter({ hasText: "1 cadeau à compléter" }).waitFor();
+  await B.page.getByRole("tab", { name: /Junior/ }).click();
   await B.page.getByText("Retirée de sa liste").waitFor();
   await B.page.getByRole("button", { name: /Nouvelles \(\d+ non lues\)/ }).click();
   const dlg = B.page.locator("dialog[open]");

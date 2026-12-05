@@ -31,8 +31,10 @@ export function GivePanel({
   onSelect: (id: Id<"users">) => void;
   onInvite: () => void;
 }) {
-  // Mes propres enfants en dernier : on vient d'abord ici pour gâter les autres.
-  const others = event.people.filter((p) => !p.isMe).sort((a, b) => Number(a.managedByMe) - Number(b.managedByMe));
+  // D'abord ceux qui ont un cadeau commun à compléter (et rien de bouclé), puis
+  // les autres ; mes propres enfants en dernier, sauf s'ils ont un cadeau à compléter.
+  const rank = (p: Person) => (p.urgent ? 0 : p.toComplete ? 1 : p.managedByMe ? 3 : 2);
+  const others = event.people.filter((p) => !p.isMe).sort((a, b) => rank(a) - rank(b));
   const current = others.find((p) => p._id === selected) ?? others[0];
 
   if (others.length === 0) {
@@ -77,9 +79,15 @@ export function GivePanel({
                     {p.name}
                     {p.isChild && <span className={`ml-1.5 text-[0.7rem] font-medium ${active ? "text-gold-soft" : "text-muted"}`}>enfant</span>}
                   </span>
-                  <span className={`tabular block text-xs ${active ? "text-snow/70" : "text-muted"}`}>
-                    {p.wishCount === 0 ? "liste vide" : `${p.claimedCount}/${p.wishCount} réservées`}
-                  </span>
+                  {p.toComplete ? (
+                    <span className={`block text-xs font-semibold ${active ? "text-gold-soft" : p.urgent ? "text-red" : "text-gold"}`}>
+                      {p.toComplete > 1 ? `${p.toComplete} cadeaux à compléter` : "1 cadeau à compléter"}
+                    </span>
+                  ) : (
+                    <span className={`tabular block text-xs ${active ? "text-snow/70" : "text-muted"}`}>
+                      {p.wishCount === 0 ? "liste vide" : `${p.claimedCount}/${p.wishCount} réservées`}
+                    </span>
+                  )}
                 </span>
               </button>
             );
