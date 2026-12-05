@@ -1,55 +1,118 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
-import { Check, Share2 } from "lucide-react";
+import { useMutation } from "convex/react";
+import { Check, Layers, Pencil, Share2, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { domainOf, errorMessage } from "@/lib/format";
-import { sharedLink, sharedTitle } from "@/lib/share";
-import { Avatar } from "./Avatar";
+import { sharedLink, sharedTitle, wishName } from "@/lib/share";
 import { PageLoader } from "./RequireAuth";
 import { TopBar } from "./TopBar";
 import { useToast } from "./Toast";
-import { WishForm, type WishInput } from "./event/WishForm";
+import {
+  addArgs,
+  ListPicker,
+  listHref,
+  listLabel,
+  NoEvent,
+  rememberDestination,
+  rememberedDestination,
+  useDestinations,
+  type Destination,
+} from "./share/ListPicker";
 
-const LAST_KEY = "partage:derniere-liste";
+const DONE_KEY = "partage:fait";
+
+type Done = { key: string; wishId: Id<"wishes">; eventId: string; ownerId: string; title: string };
+
+function readDone(): Done | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(DONE_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function writeDone(d: Done | null) {
+  try {
+    if (d) sessionStorage.setItem(DONE_KEY, JSON.stringify(d));
+    else sessionStorage.removeItem(DONE_KEY);
+  } catch {}
+}
 
 /**
  * Arrivée depuis le bouton « Partager » du téléphone (ou un lien
- * /partager?url=…) : l'envie est pré-remplie, on choisit la liste.
+ * /partager?url=…). Si on sait déjà sur quelle liste ranger, c'est ajouté
+ * tout de suite : il ne reste qu'à revenir au site et partager le suivant.
  */
 export function ShareView() {
   const params = useSearchParams();
-  const router = useRouter();
   const toast = useToast();
-  const destinations = useQuery(api.wishes.destinations);
+  const destinations = useDestinations();
   const add = useMutation(api.wishes.add);
+  const update = useMutation(api.wishes.update);
+  const remove = useMutation(api.wishes.remove);
 
+  const key = params.toString();
   const initial = useMemo(() => {
     const url = sharedLink(params.get("url"), params.get("text"));
-    return { url, title: sharedTitle(params.get("title"), params.get("text"), url) };
+    const name = wishName(sharedTitle(params.get("title"), params.get("text"), url), url);
+    return { url, ...name };
   }, [params]);
 
-  const [eventId, setEventId] = useState<Id<"events"> | null>(null);
-  const [ownerId, setOwnerId] = useState<Id<"users"> | null>(null);
+  const [phase, setPhase] = useState<"start" | "adding" | "done" | "pick">("start");
+  const [dest, setDest] = useState<Destination | null>(null);
+  const [title, setTitle] = useState(initial.title);
+  const [done, setDone] = useState<Done | null>(null);
+  const started = useRef("");
 
-  // Par défaut : la dernière liste utilisée (souvent la même plusieurs fois de suite).
+  const save = useCallback(
+    async (d: Destination, name: string, guessed: boolean) => {
+      setPhase("adding");
+      try {
+        const wishId = await add({ ...addArgs(d), title: name, url: initial.url, autoTitle: guessed });
+        rememberDestination(d);
+        const record = { key, wishId, eventId: d.event._id, ownerId: d.owner._id, title: name };
+        writeDone(record);
+        setDest(d);
+        setDone(record);
+        setPhase("done");
+      } catch (e) {
+        toast(errorMessage(e), "error");
+        setPhase("pick");
+      }
+    },
+    [add, initial.url, key, toast],
+  );
+
+  // Un nouveau partage arrive (ou la page s'ouvre) : ajout direct si possible.
   useEffect(() => {
-    if (!destinations || eventId) return;
-    let last: { eventId?: string; ownerId?: string } = {};
-    try {
-      last = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}");
-    } catch {}
-    const ev = destinations.find((d) => d._id === last.eventId) ?? destinations[0];
-    if (!ev) return;
-    setEventId(ev._id);
-    setOwnerId((ev.lists.find((l) => l._id === last.ownerId) ?? ev.lists[0])._id);
-  }, [destinations, eventId]);
+    if (!destinations || started.current === key) return;
+    started.current = key;
+    setTitle(initial.title);
+    const previous = readDone();
+    if (previous?.key === key) {
+      const event = destinations.find((d) => d._id === previous.eventId);
+      const owner = event?.lists.find((l) => l._id === previous.ownerId);
+      if (event && owner) {
+        setDest({ event, owner });
+        setDone(previous);
+        setPhase("done");
+        return;
+      }
+    }
+    const remembered = rememberedDestination(destinations);
+    if (remembered && initial.title) {
+      void save(remembered, initial.title, initial.guessed);
+    } else {
+      setPhase("pick");
+    }
+  }, [destinations, key, initial, save]);
 
-  if (destinations === undefined || destinations === null) {
+  if (destinations === undefined || destinations === null || phase === "start") {
     return (
       <>
         <TopBar />
@@ -58,22 +121,17 @@ export function ShareView() {
     );
   }
 
-  const event = destinations.find((d) => d._id === eventId);
-  const owner = event?.lists.find((l) => l._id === ownerId);
-
-  const submit = async (w: WishInput) => {
-    if (!event || !owner) return false;
+  const undo = async (thenPick: boolean) => {
+    if (!done) return;
     try {
-      await add(owner.isMe ? { eventId: event._id, ...w } : { eventId: event._id, ownerId: owner._id, surprise: false, ...w });
-      try {
-        localStorage.setItem(LAST_KEY, JSON.stringify({ eventId: event._id, ownerId: owner._id }));
-      } catch {}
-      toast(owner.isMe ? "Ajouté à ta liste" : `Ajouté à la liste de ${owner.name}`);
-      router.replace(owner.isMe ? `/noel/${event._id}` : `/noel/${event._id}?liste=${owner._id}`);
-      return true;
+      await remove({ wishId: done.wishId });
+      writeDone(null);
+      setTitle(done.title);
+      setDone(null);
+      setPhase("pick");
+      if (!thenPick) toast("C’est retiré");
     } catch (e) {
       toast(errorMessage(e), "error");
-      return false;
     }
   };
 
@@ -81,81 +139,142 @@ export function ShareView() {
     <>
       <TopBar />
       <main id="contenu" className="mx-auto w-full max-w-xl px-4 pb-24 pt-6 sm:px-6">
-        <p className="eyebrow flex items-center gap-2 text-muted">
-          <Share2 size={14} aria-hidden /> {initial.url ? `Depuis ${domainOf(initial.url)}` : "Nouvelle envie"}
-        </p>
-        <h1 className="display-lg mt-2">
-          Ajouter à <em>une liste</em>
-        </h1>
-
         {destinations.length === 0 ? (
-          <div className="mt-8 rounded-[24px] bg-card p-6 shadow-[0_0_0_1px_var(--line)]">
-            <p className="font-semibold">Tu ne fais encore partie d’aucun Noël.</p>
-            <p className="mt-1 text-sm text-muted">Crée-en un ou rejoins celui de ta famille, puis repartage la page.</p>
-            <Link href="/" className="btn btn-primary mt-4">
-              Mes Noëls
-            </Link>
-          </div>
+          <NoEvent />
+        ) : phase === "done" && done && dest ? (
+          <DoneCard
+            done={done}
+            dest={dest}
+            showEvent={destinations.length > 1}
+            onRename={async (t) => {
+              try {
+                await update({ wishId: done.wishId, title: t, url: initial.url });
+                const record = { ...done, title: t };
+                writeDone(record);
+                setDone(record);
+                return true;
+              } catch (e) {
+                toast(errorMessage(e), "error");
+                return false;
+              }
+            }}
+            onUndo={() => undo(false)}
+            onMove={() => undo(true)}
+          />
         ) : (
           <>
-            {destinations.length > 1 && (
-              <label className="field mt-8">
-                <span>Noël</span>
-                <select
-                  className="input"
-                  value={eventId ?? ""}
-                  onChange={(e) => {
-                    const ev = destinations.find((d) => d._id === e.target.value);
-                    setEventId(ev?._id ?? null);
-                    setOwnerId(ev?.lists[0]._id ?? null);
-                  }}
-                >
-                  {destinations.map((d) => (
-                    <option key={d._id} value={d._id}>
-                      {d.title}
-                    </option>
-                  ))}
-                </select>
+            <p className="eyebrow flex items-center gap-2 text-muted">
+              <Share2 size={14} aria-hidden /> {initial.url ? `Depuis ${domainOf(initial.url)}` : "Nouvelle envie"}
+            </p>
+            <h1 className="display-lg mt-2">
+              Ajouter à <em>une liste</em>
+            </h1>
+            <form
+              className="mt-8 grid gap-6"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (dest && title.trim()) void save(dest, title.trim(), title === initial.title && initial.guessed);
+              }}
+            >
+              <ListPicker destinations={destinations} value={dest} onChange={setDest} />
+              <label className="field">
+                <span>L’envie</span>
+                <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Un pull en laine, taille M" required maxLength={120} />
               </label>
-            )}
-
-            {event && event.lists.length > 1 && (
-              <fieldset className="mt-6">
-                <legend className="mb-2 text-[0.85rem] font-semibold text-ink-2">Sur la liste de</legend>
-                <div className="flex flex-wrap gap-2">
-                  {event.lists.map((l) => {
-                    const on = l._id === ownerId;
-                    return (
-                      <button
-                        key={l._id}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => setOwnerId(l._id)}
-                        className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-semibold transition-colors ${
-                          on ? "bg-ink text-snow" : "bg-card text-ink shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1.5px_var(--line-strong)]"
-                        }`}
-                      >
-                        <Avatar person={l} size={30} />
-                        {l.isMe ? "Moi" : l.name}
-                        {on && <Check size={15} aria-hidden />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-
-            <div className="mt-8">
-              <WishForm
-                key={`${eventId}-${ownerId}`}
-                initial={{ title: initial.title, url: initial.url }}
-                submitLabel={owner && !owner.isMe ? `Ajouter à la liste de ${owner.name}` : "Ajouter à ma liste"}
-                onSubmit={submit}
-              />
-            </div>
+              <button type="submit" className="btn btn-primary" disabled={!dest || !title.trim() || phase === "adding"}>
+                {phase === "adding" ? "Ajout…" : dest ? `Ajouter à ${listLabel(dest)}` : "Ajouter"}
+              </button>
+              <p className="text-sm text-muted">Ensuite, chaque partage ira directement sur cette liste, sans repasser par ici.</p>
+            </form>
+            <BulkLink />
           </>
         )}
       </main>
     </>
+  );
+}
+
+function DoneCard({
+  done,
+  dest,
+  showEvent,
+  onRename,
+  onUndo,
+  onMove,
+}: {
+  done: Done;
+  dest: Destination;
+  showEvent: boolean;
+  onRename: (t: string) => Promise<boolean>;
+  onUndo: () => void;
+  onMove: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(done.title);
+  return (
+    <>
+      <div className="mt-6 grid place-items-center text-center">
+        <span className="grid h-16 w-16 place-items-center rounded-full bg-ink text-snow" aria-hidden>
+          <Check size={30} strokeWidth={2.5} />
+        </span>
+        <h1 className="display-lg mt-5" aria-live="polite">
+          Ajouté à <em>{listLabel(dest)}</em>
+        </h1>
+        {showEvent && <p className="mt-1 text-sm text-muted">{dest.event.title}</p>}
+      </div>
+
+      <div className="mt-8 rounded-[24px] bg-card p-5 shadow-[0_0_0_1px_var(--line)]">
+        {editing ? (
+          <form
+            className="flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (draft.trim() && (await onRename(draft.trim()))) setEditing(false);
+            }}
+          >
+            <input className="input flex-1" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={120} autoFocus aria-label="Nom de l’envie" />
+            <button type="submit" className="btn btn-primary">
+              OK
+            </button>
+          </form>
+        ) : (
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold leading-snug">{done.title}</p>
+            <button type="button" className="btn btn-icon btn-sm text-ink/50 hover:text-ink" onClick={() => setEditing(true)} aria-label="Renommer">
+              <Pencil size={16} />
+            </button>
+          </div>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2 text-sm">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onMove}>
+            Pas la bonne liste ?
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onUndo}>
+            <Undo2 size={15} aria-hidden /> Annuler
+          </button>
+        </div>
+      </div>
+
+      <p className="mt-6 text-center text-sm text-muted">
+        Reviens sur le site et partage l’article suivant : il arrivera directement sur {listLabel(dest)}.
+      </p>
+      <div className="mt-6 grid gap-3">
+        <Link href={listHref(dest)} className="btn btn-primary">
+          Voir {listLabel(dest)}
+        </Link>
+      </div>
+      <BulkLink />
+    </>
+  );
+}
+
+function BulkLink() {
+  return (
+    <Link href="/partager/plusieurs" className="mt-8 flex items-center gap-3 rounded-[20px] p-4 text-sm shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1.5px_var(--line-strong)]">
+      <Layers size={18} aria-hidden className="shrink-0 text-muted" />
+      <span>
+        <span className="font-semibold">Plusieurs articles ?</span> <span className="text-muted">Copie leurs liens au fil de ta visite et colle-les tous d’un coup.</span>
+      </span>
+    </Link>
   );
 }

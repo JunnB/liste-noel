@@ -176,26 +176,41 @@ export const theirList = query({
  * Ajouter une envie. Sans `ownerId` : dans ma liste. Avec `ownerId` : une
  * idée surprise, sauf si `surprise: false` et que je tiens cette liste (enfant).
  */
+/** Vérifie qu'on peut écrire sur cette liste ; renvoie le propriétaire et si c'est une surprise. */
+async function writableList(ctx: MutationCtx, eventId: Id<"events">, ownerId: Id<"users"> | undefined, wantSurprise: boolean | undefined) {
+  const { userId } = await requireMember(ctx, eventId);
+  const owner = ownerId ?? userId;
+  if (owner !== userId && !(await membership(ctx, eventId, owner))) {
+    fail("Cette personne ne fait pas partie de l'événement.");
+  }
+  let surprise = owner !== userId;
+  if (wantSurprise === false && owner !== userId) {
+    if (!(await canManageList(ctx, userId, owner))) fail("Tu ne tiens pas cette liste.");
+    surprise = false;
+  }
+  const count = (
+    await ctx.db
+      .query("wishes")
+      .withIndex("by_event_owner", (q) => q.eq("eventId", eventId).eq("ownerId", owner))
+      .collect()
+  ).length;
+  return { userId, owner, surprise, count };
+}
+
+const MAX_WISHES = 100;
+const FULL = "100 envies, c'est déjà une belle liste !";
+
 export const add = mutation({
-  args: { eventId: v.id("events"), ownerId: v.optional(v.id("users")), surprise: v.optional(v.boolean()), ...wishFields },
-  handler: async (ctx, { eventId, ownerId, surprise: wantSurprise, ...fields }) => {
-    const { userId } = await requireMember(ctx, eventId);
-    const owner = ownerId ?? userId;
-    if (owner !== userId && !(await membership(ctx, eventId, owner))) {
-      fail("Cette personne ne fait pas partie de l'événement.");
-    }
-    let surprise = owner !== userId;
-    if (wantSurprise === false && owner !== userId) {
-      if (!(await canManageList(ctx, userId, owner))) fail("Tu ne tiens pas cette liste.");
-      surprise = false;
-    }
-    const count = (
-      await ctx.db
-        .query("wishes")
-        .withIndex("by_event_owner", (q) => q.eq("eventId", eventId).eq("ownerId", owner))
-        .collect()
-    ).length;
-    if (count >= 100) fail("100 envies, c'est déjà une belle liste !");
+  args: {
+    eventId: v.id("events"),
+    ownerId: v.optional(v.id("users")),
+    surprise: v.optional(v.boolean()),
+    autoTitle: v.optional(v.boolean()),
+    ...wishFields,
+  },
+  handler: async (ctx, { eventId, ownerId, surprise: wantSurprise, autoTitle, ...fields }) => {
+    const { userId, owner, surprise, count } = await writableList(ctx, eventId, ownerId, wantSurprise);
+    if (count >= MAX_WISHES) fail(FULL);
     const clean = cleanWish(fields);
     const wishId = await ctx.db.insert("wishes", {
       eventId,
@@ -203,9 +218,41 @@ export const add = mutation({
       addedBy: userId,
       surprise,
       ...clean,
+      autoTitle: (autoTitle && !!clean.url) || undefined,
     });
     await schedulePreview(ctx, wishId, clean.url);
     return wishId;
+  },
+});
+
+/** Plusieurs envies collées d'un coup (liens en vrac, liste recopiée). */
+export const addMany = mutation({
+  args: {
+    eventId: v.id("events"),
+    ownerId: v.optional(v.id("users")),
+    surprise: v.optional(v.boolean()),
+    items: v.array(v.object({ title: v.string(), url: v.optional(v.string()), autoTitle: v.optional(v.boolean()) })),
+  },
+  returns: v.number(),
+  handler: async (ctx, { eventId, ownerId, surprise: wantSurprise, items }) => {
+    if (items.length === 0) fail("Rien à ajouter.");
+    if (items.length > 50) fail("50 envies maximum d'un coup.");
+    const { userId, owner, surprise, count } = await writableList(ctx, eventId, ownerId, wantSurprise);
+    if (count + items.length > MAX_WISHES) fail(count >= MAX_WISHES ? FULL : `Il reste de la place pour ${MAX_WISHES - count} envies.`);
+    const clean = items.map((i) => ({ ...cleanWish(i), autoTitle: i.autoTitle }));
+    for (const c of clean) {
+      const { autoTitle, ...w } = c;
+      const wishId = await ctx.db.insert("wishes", {
+        eventId,
+        ownerId: owner,
+        addedBy: userId,
+        surprise,
+        ...w,
+        autoTitle: (autoTitle && !!w.url) || undefined,
+      });
+      await schedulePreview(ctx, wishId, w.url);
+    }
+    return clean.length;
   },
 });
 
@@ -224,7 +271,8 @@ export const update = mutation({
   handler: async (ctx, { wishId, ...fields }) => {
     const { wish } = await requireEditable(ctx, wishId);
     const clean = cleanWish(fields);
-    await ctx.db.patch("wishes", wishId, clean);
+    // Le nom a été revu à la main : on ne le remplace plus.
+    await ctx.db.patch("wishes", wishId, { ...clean, autoTitle: undefined });
     await schedulePreview(ctx, wishId, clean.url, wish);
   },
 });

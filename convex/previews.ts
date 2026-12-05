@@ -1,6 +1,7 @@
 import { v } from "convex/values";
-import { internalAction, internalMutation } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { findTitle, titleFromUrl } from "./titles";
 
 /** Refuse les adresses internes : on ne va chercher que des pages publiques. */
 function isPublicHttpUrl(raw: string): URL | null {
@@ -160,27 +161,46 @@ export const fetchPreview = internalAction({
   handler: async (ctx, { wishId, url }) => {
     const start = isPublicHttpUrl(url);
     let image: string | null = null;
+    let title = "";
     // D'abord ce qu'on peut déduire du lien, sans dépendre de la page.
     const direct = start && imageFromLink(start);
     if (direct && (await imageExists(direct))) image = direct;
-    if (!image) {
+    const needTitle = await ctx.runQuery(internal.previews.wantsTitle, { wishId });
+    if (!image || needTitle) {
       const page = await fetchPage(url);
-      if (page?.html) image = findImage(page.html, page.url);
+      if (page?.html) {
+        image ??= findImage(page.html, page.url);
+        title = findTitle(page.html, page.url.toString());
+      }
+      // Lien court (amzn.eu/d/…) : l'adresse finale contient souvent le nom.
+      if (!title && page && page.url.toString() !== start?.toString()) title = titleFromUrl(page.url.toString());
       // Lien court (amzn.eu…) : l'adresse finale peut donner l'image.
       const guessed = !image && page && page.url.toString() !== start?.toString() ? imageFromLink(page.url) : null;
       if (guessed && (await imageExists(guessed))) image = guessed;
     }
-    await ctx.runMutation(internal.previews.savePreview, { wishId, url, image: image ?? undefined });
+    await ctx.runMutation(internal.previews.savePreview, { wishId, url, image: image ?? undefined, title: title || undefined });
   },
 });
 
+export const wantsTitle = internalQuery({
+  args: { wishId: v.id("wishes") },
+  returns: v.boolean(),
+  handler: async (ctx, { wishId }) => !!(await ctx.db.get("wishes", wishId))?.autoTitle,
+});
+
 export const savePreview = internalMutation({
-  args: { wishId: v.id("wishes"), url: v.string(), image: v.optional(v.string()) },
-  handler: async (ctx, { wishId, url, image }) => {
+  args: { wishId: v.id("wishes"), url: v.string(), image: v.optional(v.string()), title: v.optional(v.string()) },
+  handler: async (ctx, { wishId, url, image, title }) => {
     const wish = await ctx.db.get("wishes", wishId);
     // Le lien a pu changer entre-temps : on n'écrase pas un aperçu plus récent.
     if (!wish || wish.url !== url) return;
-    await ctx.db.patch("wishes", wishId, { image, previewOf: url, previewVersion: PREVIEW_VERSION });
+    await ctx.db.patch("wishes", wishId, {
+      image,
+      previewOf: url,
+      previewVersion: PREVIEW_VERSION,
+      // Nom deviné depuis le lien : le vrai nom de la page le remplace.
+      ...(wish.autoTitle ? { autoTitle: undefined, ...(title && title.length >= 3 ? { title } : {}) } : {}),
+    });
   },
 });
 

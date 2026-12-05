@@ -54,6 +54,9 @@ export default defineSchema({
     image: v.optional(v.string()),
     previewOf: v.optional(v.string()), // l'URL pour laquelle l'aperçu a été cherché
     previewVersion: v.optional(v.number()), // version de la recherche d'aperçu
+    // Nom deviné depuis le lien (partage rapide, collage) : remplacé par le
+    // vrai nom de la page si on arrive à la lire.
+    autoTitle: v.optional(v.boolean()),
   })
     .index("by_event", ["eventId"])
     .index("by_event_owner", ["eventId", "ownerId"]),

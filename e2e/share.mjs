@@ -61,25 +61,47 @@ try {
   const title = other.page.getByLabel("L’envie");
   await title.waitFor();
   if ((await title.inputValue()) !== "Maison de poupée en bois") throw new Error(`titre : ${await title.inputValue()}`);
-  const link = await other.page.getByLabel(/Lien/).inputValue();
-  if (!link.startsWith("https://www.smythstoys.com/")) throw new Error(`lien : ${link}`);
   log("pré-rempli après connexion");
 
-  // Choisir la liste de Léa et valider.
+  // Premier partage : on choisit la liste de Léa, une seule fois.
   await other.page.getByRole("button", { name: "Léa" }).click();
-  await other.page.waitForTimeout(600);
+  await other.page.waitForTimeout(400);
   await other.page.screenshot({ path: `${OUT}/partager.png` });
   await other.page.getByRole("button", { name: "Ajouter à la liste de Léa" }).click();
-  await other.page.waitForURL(/\/noel\/.*liste=/);
-  await other.page.getByRole("heading", { name: /La liste de Léa/ }).waitFor();
-  await other.page.getByRole("heading", { name: "Maison de poupée en bois" }).waitFor();
-  await other.page.screenshot({ path: `${OUT}/liste-lea.png` });
-  log("ajouté sur la liste de Léa");
+  await other.page.getByRole("heading", { name: /Ajouté à la liste de Léa/ }).waitFor();
+  await other.page.screenshot({ path: `${OUT}/ajoute.png` });
+  // Recharger ne l'ajoute pas deux fois.
+  await other.page.reload();
+  await other.page.getByRole("heading", { name: /Ajouté à la liste de Léa/ }).waitFor();
+  log("ajouté sur la liste de Léa, sans doublon au rechargement");
 
-  // Deuxième partage : la liste de Léa est proposée d'office.
-  await other.page.goto(BASE + "/partager?" + new URLSearchParams({ title: "Puzzle 100 pièces", url: "https://example.com/puzzle" }));
+  // Partages suivants : ajout direct, sans formulaire. Nom deviné depuis le lien.
+  const smyths = "https://www.smythstoys.com/fr/fr-fr/jouets/lego/lego-friends-la-maison-d-autumn-42653/p/226118";
+  await other.page.goto(BASE + "/partager?" + new URLSearchParams({ text: smyths }));
+  await other.page.getByRole("heading", { name: /Ajouté à la liste de Léa/ }).waitFor();
+  await other.page.getByText("Lego friends la maison d’autumn 42653").waitFor();
+  log("deuxième partage ajouté en un geste");
+  await other.page.getByRole("button", { name: "Annuler" }).click();
   await other.page.getByRole("button", { name: "Ajouter à la liste de Léa" }).waitFor();
-  log("dernière liste retenue");
+  log("annulation ok");
+
+  // Plusieurs liens d'un coup, depuis la liste de Léa.
+  await other.page.goto(BASE + "/");
+  await other.page.getByRole("link", { name: /Noël en famille/ }).first().click();
+  await other.page.waitForURL(/\/noel\//);
+  const url = new URL(other.page.url());
+  await other.page.goto(BASE + "/partager/plusieurs?" + new URLSearchParams({ noel: url.pathname.split("/")[2] }));
+  await other.page.getByRole("button", { name: "Léa" }).click();
+  const area = other.page.getByLabel("Liens ou idées, un par ligne");
+  await area.fill(`${smyths}\nhttps://www.amazon.fr/LEGO-Star-Wars-Faucon-Millenium/dp/B0CFW1ABCD\n- Un vélo rouge`);
+  await other.page.getByRole("button", { name: "Ajouter à la sélection" }).click();
+  await other.page.getByRole("button", { name: "Ajouter 3 envies à la liste de Léa" }).waitFor();
+  await other.page.screenshot({ path: `${OUT}/plusieurs.png` });
+  await other.page.getByRole("button", { name: "Ajouter 3 envies à la liste de Léa" }).click();
+  await other.page.waitForURL(/\/noel\/.*liste=/);
+  for (const t of ["Maison de poupée en bois", "Un vélo rouge", "LEGO Star Wars Faucon Millenium"]) await other.page.getByRole("heading", { name: t }).waitFor();
+  await other.page.screenshot({ path: `${OUT}/liste-lea.png` });
+  log("3 envies collées d'un coup");
   console.log(errors.length ? `ERREURS:\n${errors.join("\n")}` : "OK, aucune erreur");
 } catch (e) {
   console.log("ÉCHEC", e.message, errors.join("\n"));
