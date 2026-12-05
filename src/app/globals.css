@@ -398,6 +398,7 @@ dialog.sheet[open]::backdrop {
 }
 .collage-head h2 {
   margin: 0;
+  font-family: inherit;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
