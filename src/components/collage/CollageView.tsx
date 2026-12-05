@@ -19,7 +19,7 @@ import { shrinkImage } from "./photo";
 import { hash, messyGrid, scrapLook, sheetDoodles } from "./scrap";
 import { useCutout } from "./useCutout";
 
-type Wish = { _id: Id<"wishes">; title: string; image?: string; manualImage: boolean; url?: string };
+type Wish = { _id: Id<"wishes">; title: string; image?: string; manualImage: boolean; url?: string; favorite?: boolean };
 
 /**
  * Planches A4 à imprimer avec les jouets d'une liste, pour glisser dans
@@ -66,7 +66,7 @@ export function CollageView({ eventId }: { eventId: Id<"events"> }) {
   const [editing, setEditing] = useState<Wish | null>(null);
 
   const shown = useMemo(() => (wishes ?? []).filter((w) => !hidden.includes(w._id)), [wishes, hidden]);
-  const pages = useMemo(() => paginate(shown), [shown]);
+  const pages = useMemo(() => paginate(shown, (w) => !!w.favorite), [shown]);
 
   if (wishes === undefined || destinations === undefined) {
     return (
@@ -142,7 +142,7 @@ export function CollageView({ eventId }: { eventId: Id<"events"> }) {
         ) : (
           <div className="mt-8 grid gap-6 print:mt-0 print:block">
             {pages.map((page, i) => {
-              const messy = messyGrid(`${eventId}:${i}`, page.items.length, page.grid.cols, page.grid.rows);
+              const messy = messyGrid(`${eventId}:${i}`, page.items.map((w) => !!w.favorite), page.grid.cols, page.grid.rows);
               return (
                 <section key={i} className="collage-sheet" data-small={page.grid.cols * page.grid.rows > 6 ? "" : undefined} aria-label={`Feuille ${i + 1}`}>
                   {sheetDoodles(`${eventId}:${i}`, i === 0).map((d, k) => (
@@ -314,7 +314,7 @@ function Tile({ wish: w, index, names, span, onOpen }: { wish: Wish; index: numb
       <span className="collage-frame">
         <span
           className="collage-glued"
-          style={{ "--tilt": `${look.tilt}deg`, "--dx": `${look.dx}%`, "--dy": `${look.dy}%`, "--cut": look.cut, "--ar": w.image ? ratio : 1, "--scale": span ? Math.max(0.88, look.scale) : look.scale } as CSSProperties}
+          style={{ "--tilt": `${look.tilt}deg`, "--dx": `${look.dx}%`, "--dy": `${look.dy}%`, "--cut": look.cut, "--ar": w.image ? ratio : 1, "--scale": w.favorite ? 1 : span ? Math.max(0.88, look.scale) : look.scale } as CSSProperties}
         >
           {w.image ? (
             // eslint-disable-next-line @next/next/no-img-element
