@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { findPrice } from "./pagePrice";
 import { findTitle, titleFromUrl } from "./titles";
 
 /** Refuse les adresses internes : on ne va chercher que des pages publiques. */
@@ -103,7 +104,7 @@ async function imageExists(src: string): Promise<boolean> {
   }
 }
 
-async function fetchPage(start: string): Promise<{ html: string | null; url: URL } | null> {
+export async function fetchPage(start: string, whole = false): Promise<{ html: string | null; url: URL } | null> {
   let url = isPublicHttpUrl(start);
   for (let hop = 0; url && hop < 4; hop++) {
     const controller = new AbortController();
@@ -137,7 +138,8 @@ async function fetchPage(start: string): Promise<{ html: string | null; url: URL
         if (done) break;
         chunks.push(value);
         size += value.length;
-        if (new TextDecoder().decode(value).includes("</head>")) break;
+        // Le prix est souvent dans le corps (JSON-LD) : on lit plus loin si besoin.
+        if (!whole && new TextDecoder().decode(value).includes("</head>")) break;
       }
       await reader.cancel().catch(() => {});
       const all = new Uint8Array(size);
@@ -165,12 +167,14 @@ export const fetchPreview = internalAction({
     // D'abord ce qu'on peut déduire du lien, sans dépendre de la page.
     const direct = start && imageFromLink(start);
     if (direct && (await imageExists(direct))) image = direct;
-    const needTitle = await ctx.runQuery(internal.previews.wantsTitle, { wishId });
-    if (!image || needTitle) {
-      const page = await fetchPage(url);
+    const wants = await ctx.runQuery(internal.previews.wants, { wishId });
+    let price: number | null = null;
+    if (!image || wants.title || wants.price) {
+      const page = await fetchPage(url, wants.price);
       if (page?.html) {
         image ??= findImage(page.html, page.url);
-        title = findTitle(page.html, page.url.toString());
+        if (wants.title) title = findTitle(page.html, page.url.toString());
+        if (wants.price) price = findPrice(page.html);
       }
       // Lien court (amzn.eu/d/…) : l'adresse finale contient souvent le nom.
       if (!title && page && page.url.toString() !== start?.toString()) title = titleFromUrl(page.url.toString());
@@ -178,19 +182,22 @@ export const fetchPreview = internalAction({
       const guessed = !image && page && page.url.toString() !== start?.toString() ? imageFromLink(page.url) : null;
       if (guessed && (await imageExists(guessed))) image = guessed;
     }
-    await ctx.runMutation(internal.previews.savePreview, { wishId, url, image: image ?? undefined, title: title || undefined });
+    await ctx.runMutation(internal.previews.savePreview, { wishId, url, image: image ?? undefined, title: title || undefined, price: price ?? undefined });
   },
 });
 
-export const wantsTitle = internalQuery({
+export const wants = internalQuery({
   args: { wishId: v.id("wishes") },
-  returns: v.boolean(),
-  handler: async (ctx, { wishId }) => !!(await ctx.db.get("wishes", wishId))?.autoTitle,
+  returns: v.object({ title: v.boolean(), price: v.boolean() }),
+  handler: async (ctx, { wishId }) => {
+    const w = await ctx.db.get("wishes", wishId);
+    return { title: !!w?.autoTitle, price: !!w && w.price === undefined };
+  },
 });
 
 export const savePreview = internalMutation({
-  args: { wishId: v.id("wishes"), url: v.string(), image: v.optional(v.string()), title: v.optional(v.string()) },
-  handler: async (ctx, { wishId, url, image, title }) => {
+  args: { wishId: v.id("wishes"), url: v.string(), image: v.optional(v.string()), title: v.optional(v.string()), price: v.optional(v.number()) },
+  handler: async (ctx, { wishId, url, image, title, price }) => {
     const wish = await ctx.db.get("wishes", wishId);
     // Le lien a pu changer entre-temps : on n'écrase pas un aperçu plus récent.
     if (!wish || wish.url !== url) return;
@@ -200,6 +207,8 @@ export const savePreview = internalMutation({
       image,
       previewOf: url,
       previewVersion: PREVIEW_VERSION,
+      // Prix lu sur la page : seulement si personne n'en a mis.
+      ...(price !== undefined && wish.price === undefined ? { price } : {}),
       // Nom deviné depuis le lien : le vrai nom de la page le remplace.
       ...(wish.autoTitle ? { autoTitle: undefined, ...(title && title.length >= 3 ? { title } : {}) } : {}),
     });

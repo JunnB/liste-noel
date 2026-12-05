@@ -284,6 +284,19 @@ try {
   log("archivage OK");
   await shot(B, "17-archivee-mobile", true);
 
+  // Partage depuis un site : on ajoute le prix juste après.
+  await A.page.goto(`${BASE}/partager?url=${encodeURIComponent("https://exemple.fr/robot-123")}&title=${encodeURIComponent("Un robot à construire")}`);
+  const addBtn = A.page.getByRole("button", { name: /^Ajouter à/ });
+  const doneHead = A.page.getByRole("heading", { name: /Ajouté à/ });
+  await Promise.race([addBtn.waitFor(), doneHead.waitFor()]);
+  if (await addBtn.isVisible()) await addBtn.click();
+  await doneHead.waitFor();
+  await A.page.getByLabel("Prix").fill("24,90");
+  await A.page.getByRole("button", { name: "Ajouter le prix" }).click();
+  await A.page.getByText(/Prix : 24,90/).waitFor();
+  await shot(A, "18-partage-prix");
+  log("prix au partage OK");
+
   log("PARCOURS OK");
 } catch (e) {
   console.error("ÉCHEC :", e.message);

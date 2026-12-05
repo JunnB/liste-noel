@@ -280,6 +280,26 @@ export const update = mutation({
   },
 });
 
+/** Retouche rapide (après un partage) : ne change que ce qui est donné. */
+export const quickEdit = mutation({
+  args: { wishId: v.id("wishes"), title: v.optional(v.string()), price: v.optional(v.number()) },
+  handler: async (ctx, { wishId, title, price }) => {
+    await requireEditable(ctx, wishId);
+    const patch: { title?: string; autoTitle?: undefined; price?: number } = {};
+    if (title !== undefined) {
+      const clean = cleanText(title, 120);
+      if (!clean) fail("Donne un nom à cette envie.");
+      Object.assign(patch, { title: clean, autoTitle: undefined });
+    }
+    if (price !== undefined) {
+      const clean = cleanPrice(price);
+      if (!clean) fail("Indique un prix.");
+      patch.price = clean;
+    }
+    await ctx.db.patch("wishes", wishId, patch);
+  },
+});
+
 export const toggleFavorite = mutation({
   args: { wishId: v.id("wishes") },
   handler: async (ctx, { wishId }) => {
