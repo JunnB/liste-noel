@@ -112,7 +112,10 @@ try {
   await B.page.getByRole("button", { name: "Rejoindre ce Noël" }).click();
   await B.page.waitForURL(/\/noel\//);
   await addWish(B, { title: "Un cours de poterie", price: "60", fav: true });
-  await B.page.getByRole("tab", { name: /Offrir/ }).click();
+  // Invitée : les gros boutons Offrir / Ma liste remplacent « Inviter » en haut.
+  await B.page.getByRole("button", { name: /^Offrir/ }).click();
+  await B.page.getByRole("tab", { name: /Offrir/, selected: true }).waitFor();
+  await B.page.getByRole("button", { name: "Ma liste", exact: true }).waitFor();
   await B.page.getByRole("heading", { name: /Pour Junior/ }).waitFor();
   await shot(B, "09-offrir-mobile");
   // solo sur le vinyle
