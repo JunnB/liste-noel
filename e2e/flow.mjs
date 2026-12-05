@@ -167,7 +167,22 @@ try {
   await C.page.locator("dialog[open]").getByRole("button", { name: /Compléter/ }).click();
   await C.page.locator("dialog[open]").getByRole("button", { name: "Valider ma part" }).click();
   await legoC.getByText("Financé").waitFor();
+  // Qui achète, et à qui rembourser : écrit en clair sur la carte.
+  await legoC.getByText("Léa achète le cadeau.").waitFor();
+  await legoC.getByText(/Tu lui rembourseras 380/).waitFor();
   await shot(C, "12-offrir-desktop");
+  // Paul reprend l'achat, puis Léa le reprend : chacun voit à qui il doit.
+  await legoC.getByRole("button", { name: "C’est moi qui l’achète" }).click();
+  await legoC.getByText("C’est toi qui achètes.").waitFor();
+  await legoC.getByText(/Les autres te remboursent 300/).waitFor();
+  await B.page.goto(eventUrl + "?vue=offrir");
+  await lego.getByText("Paul achète le cadeau.").waitFor();
+  await lego.getByText(/Tu lui rembourseras 300/).waitFor();
+  await shot(B, "12c-acheteur-change-mobile");
+  await lego.getByRole("button", { name: "C’est moi qui l’achète" }).click();
+  await lego.getByText("C’est toi qui achètes.").waitFor();
+  await legoC.getByText("Léa achète le cadeau.").waitFor();
+  log("changement d'acheteur OK");
 
   // ── Secret : Junior ne voit ni réservation ni surprise
   await A.page.goto(eventUrl);

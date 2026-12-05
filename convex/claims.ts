@@ -241,6 +241,41 @@ export const leave = mutation({
   },
 });
 
+/** « C'est moi qui l'achète » : un participant reprend l'achat d'un cadeau commun. */
+export const becomeBuyer = mutation({
+  args: { claimId: v.id("claims") },
+  handler: async (ctx, { claimId }) => {
+    const { claim, userId } = await loadClaim(ctx, claimId);
+    if (claim.mode !== "group") fail("Ce cadeau est offert par une seule personne.");
+    if (claim.buyerId === userId) return;
+    if (claim.purchased) fail("Le cadeau est déjà acheté : vois avec l'acheteur.");
+    const shares = await sharesOf(ctx, claimId);
+    const mine = shares.find((s) => s.userId === userId);
+    if (!mine) fail("Participe d'abord au cadeau pour pouvoir l'acheter.");
+    if (shares.some((s) => s.userId !== claim.buyerId && s.settled)) {
+      fail("Quelqu'un a déjà remboursé l'acheteur : vois avec lui avant de changer.");
+    }
+    const previous = claim.buyerId;
+    await ctx.db.patch("claims", claimId, { buyerId: userId });
+    for (const s of shares) await ctx.db.patch("shares", s._id, { settled: s.userId === userId });
+    const wish = await ctx.db.get("wishes", claim.wishId);
+    if (wish) {
+      const who = await nameOf(ctx, userId);
+      await notify(
+        ctx,
+        shares.map((s) => s.userId).filter((id) => id !== userId),
+        {
+          actor: userId,
+          eventId: claim.eventId,
+          kind: "buyer_changed",
+          text: `${who} achète « ${wish.title} » à la place de ${await nameOf(ctx, previous)} : c’est à ${who} que tu rembourseras ta part.`,
+          link: giveLink(claim.eventId, wish.ownerId),
+        },
+      );
+    }
+  },
+});
+
 export const setPurchased = mutation({
   args: { claimId: v.id("claims"), purchased: v.boolean() },
   handler: async (ctx, { claimId, purchased }) => {
