@@ -155,6 +155,15 @@ export const get = query({
       .withIndex("by_event", (q) => q.eq("eventId", eventId))
       .collect();
     const claimedWishIds = new Set(claims.map((c) => c.wishId));
+    const shares = await ctx.db
+      .query("shares")
+      .withIndex("by_event", (q) => q.eq("eventId", eventId))
+      .collect();
+    const funded = new Map<string, number>();
+    for (const s of shares) funded.set(s.claimId, (funded.get(s.claimId) ?? 0) + s.amount);
+    const claimByWish = new Map(claims.map((c) => [c.wishId as string, c]));
+    // Un cadeau commun lancé mais pas encore financé.
+    const isPartial = (c: (typeof claims)[number]) => c.mode === "group" && (c.price ?? 0) - (funded.get(c._id) ?? 0) > 0.001;
     const people = await Promise.all(
       members.map(async (m) => {
         const u = await getPublicUser(ctx, m.userId);
@@ -172,6 +181,13 @@ export const get = query({
           isOwner: m.userId === event.ownerId,
           wishCount: visible.length,
           claimedCount: isMe ? null : visible.filter((w) => claimedWishIds.has(w._id)).length,
+          // Jamais pour soi : on ne doit pas deviner qu'un cadeau commun se prépare.
+          ...(() => {
+            if (isMe) return { toComplete: null, urgent: false };
+            const mine = visible.map((w) => claimByWish.get(w._id)).filter((c) => c !== undefined);
+            const toComplete = mine.filter(isPartial).length;
+            return { toComplete, urgent: toComplete > 0 && mine.every(isPartial) };
+          })(),
           joinedAt: m._creationTime,
         };
       }),

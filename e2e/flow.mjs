@@ -233,6 +233,19 @@ try {
   await draisC.getByText("Junior achète le cadeau.").waitFor();
   await draisC.getByText(/Tu lui rembourseras 100/).waitFor();
   log("Junior achète le cadeau commun de Léo OK");
+  // Cagnotte libre : pas de prix réel, chacun met ce qu'il veut.
+  await C.page.getByRole("tab", { name: /Léa/ }).click();
+  const poterie = C.page.locator("article", { hasText: "Un cours de poterie" });
+  await poterie.getByRole("button", { name: "À plusieurs" }).click();
+  const gp = C.page.locator("dialog[open]");
+  await gp.getByLabel(/Prix réel/).fill("");
+  await gp.getByLabel("Ta part").fill("20");
+  await gp.getByRole("button", { name: "Lancer le cadeau commun" }).click();
+  await poterie.getByText("Cagnotte libre").waitFor();
+  await poterie.getByText(/20\s€ réunis/).waitFor();
+  await poterie.getByText("Chacun met ce qu’il veut").waitFor();
+  await shot(C, "13c-cagnotte-libre");
+  log("cagnotte libre OK");
   await A.page.goto(BASE + "/");
   await A.page.getByRole("heading", { name: "Mes Noëls" }).waitFor();
   await shot(A, "14-dashboard");
@@ -256,6 +269,10 @@ try {
   await A.page.locator("dialog[open]").getByRole("button", { name: "Retirer" }).click();
   await A.page.getByRole("heading", { name: "Un vinyle de Barbara" }).waitFor({ state: "detached" });
   await B.page.goto(eventUrl + "?vue=offrir");
+  // Léo a un cadeau commun à compléter : il passe en tête des personnes.
+  const firstTab = B.page.getByRole("tablist", { name: "Choisir une personne" }).getByRole("tab").first();
+  await firstTab.filter({ hasText: "Léo" }).filter({ hasText: "1 cadeau à compléter" }).waitFor();
+  await B.page.getByRole("tab", { name: /Junior/ }).click();
   await B.page.getByText("Retirée de sa liste").waitFor();
   await B.page.getByRole("button", { name: /Nouvelles \(\d+ non lues\)/ }).click();
   const dlg = B.page.locator("dialog[open]");

@@ -31,8 +31,10 @@ export function GivePanel({
   onSelect: (id: Id<"users">) => void;
   onInvite: () => void;
 }) {
-  // Mes propres enfants en dernier : on vient d'abord ici pour gâter les autres.
-  const others = event.people.filter((p) => !p.isMe).sort((a, b) => Number(a.managedByMe) - Number(b.managedByMe));
+  // D'abord ceux qui ont un cadeau commun à compléter (et rien de bouclé), puis
+  // les autres ; mes propres enfants en dernier, sauf s'ils ont un cadeau à compléter.
+  const rank = (p: Person) => (p.urgent ? 0 : p.toComplete ? 1 : p.managedByMe ? 3 : 2);
+  const others = event.people.filter((p) => !p.isMe).sort((a, b) => rank(a) - rank(b));
   const current = others.find((p) => p._id === selected) ?? others[0];
 
   if (others.length === 0) {
@@ -77,9 +79,15 @@ export function GivePanel({
                     {p.name}
                     {p.isChild && <span className={`ml-1.5 text-[0.7rem] font-medium ${active ? "text-gold-soft" : "text-muted"}`}>enfant</span>}
                   </span>
-                  <span className={`tabular block text-xs ${active ? "text-snow/70" : "text-muted"}`}>
-                    {p.wishCount === 0 ? "liste vide" : `${p.claimedCount}/${p.wishCount} réservées`}
-                  </span>
+                  {p.toComplete ? (
+                    <span className={`block text-xs font-semibold ${active ? "text-gold-soft" : p.urgent ? "text-red" : "text-gold"}`}>
+                      {p.toComplete > 1 ? `${p.toComplete} cadeaux à compléter` : "1 cadeau à compléter"}
+                    </span>
+                  ) : (
+                    <span className={`tabular block text-xs ${active ? "text-snow/70" : "text-muted"}`}>
+                      {p.wishCount === 0 ? "liste vide" : `${p.claimedCount}/${p.wishCount} réservées`}
+                    </span>
+                  )}
                 </span>
               </button>
             );
@@ -403,6 +411,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
     );
   }
 
+  const open = claim.price === undefined; // cagnotte libre : pas de prix, pas de plafond
   const price = claim.price ?? 0;
   const pct = price > 0 ? Math.min(100, (claim.collected / price) * 100) : 0;
   const mine = claim.shares.find((s) => s.isMe);
@@ -420,14 +429,14 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
   return (
     <div className="rounded-2xl bg-paper p-4">
       <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-semibold">Cadeau commun</span>
-        <span className="tabular font-mono text-muted">
-          {money(claim.collected)} / {money(price)}
-        </span>
+        <span className="font-semibold">{open ? "Cagnotte libre" : "Cadeau commun"}</span>
+        <span className="tabular font-mono text-muted">{open ? `${money(claim.collected)} réunis` : `${money(claim.collected)} / ${money(price)}`}</span>
       </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-paper-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Financement">
-        <motion.div className="h-full rounded-full bg-gold" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }} />
-      </div>
+      {!open && (
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-paper-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Financement">
+          <motion.div className="h-full rounded-full bg-gold" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }} />
+        </div>
+      )}
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
         {claim.shares.map((s) => (
           <li key={s._id} className="flex items-center gap-1.5">
@@ -461,7 +470,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
         )}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        {claim.remaining > 0 ? <span className="text-sm text-red-2">Reste {money(claim.remaining)}</span> : <span className="flex items-center gap-1 text-sm text-moss"><Check size={15} aria-hidden /> Financé</span>}
+        {open ? <span className="text-sm text-muted">Chacun met ce qu’il veut</span> : claim.remaining > 0 ? <span className="text-sm text-red-2">Reste {money(claim.remaining)}</span> : <span className="flex items-center gap-1 text-sm text-moss"><Check size={15} aria-hidden /> Financé</span>}
         <div className="flex flex-wrap items-center gap-2">
           {purchasedToggle}
           {mine ? (
@@ -475,7 +484,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
             </>
           ) : (
             <>
-              {claim.remaining > 0 && (
+              {(open || claim.remaining > 0) && (
                 <button type="button" className={`btn ${priority ? "btn-primary" : "btn-ink btn-sm"}`} onClick={() => onGive("join")}>
                   Participer
                 </button>
@@ -523,7 +532,7 @@ function GiveSheet({ item, mode, recipient, onClose }: { item: Item; mode: "solo
         await takeSolo({ wishId: item._id, price: parsedPrice });
         toast(`« ${item.title} » est pour toi !`);
       } else if (mode === "group") {
-        await startGroup({ wishId: item._id, price: parsedPrice ?? 0, myAmount: parseAmount(amount) ?? 0 });
+        await startGroup({ wishId: item._id, price: parsedPrice, myAmount: parseAmount(amount) ?? 0 });
         toast("Cadeau commun lancé");
       } else if (claim) {
         await setShare({ claimId: claim._id, amount: parseAmount(amount) ?? 0 });
@@ -542,9 +551,10 @@ function GiveSheet({ item, mode, recipient, onClose }: { item: Item; mode: "solo
         {(mode === "solo" || mode === "group") && (
           <label className="field">
             <span>
-              Prix réel {mode === "solo" && <span className="font-normal text-muted">(facultatif, pour ton budget)</span>}
+              Prix réel{" "}
+              <span className="font-normal text-muted">{mode === "solo" ? "(facultatif, pour ton budget)" : "(laisse vide pour une cagnotte libre)"}</span>
             </span>
-            <MoneyInput value={price} onChange={setPrice} required={mode === "group"} autoFocus />
+            <MoneyInput value={price} onChange={setPrice} autoFocus />
           </label>
         )}
         {mode !== "solo" && (
