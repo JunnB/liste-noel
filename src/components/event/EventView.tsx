@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { Baby, Check, Copy, MoreHorizontal, Plus, Share2, UserPlus } from "lucide-react";
+import { Baby, Check, Copy, Gift, ListChecks, MoreHorizontal, Plus, Share2, UserPlus } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -67,6 +67,10 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
 
   const others = event.people.filter((p) => !p.isMe);
   const d = daysUntil(event.date);
+  const show = (t: Tab) => {
+    setParams({ vue: t === "offrir" ? "offrir" : null });
+    requestAnimationFrame(() => document.getElementById("panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   return (
     <>
@@ -88,13 +92,30 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <AvatarStack people={event.people} max={7} />
               <span className="mr-auto text-sm text-snow/75">{event.people.length > 1 ? `${event.people.length} personnes` : "Juste toi pour l’instant"}</span>
-              <button type="button" className="btn btn-snow btn-sm" data-tour="invite" onClick={() => setInviteOpen(true)}>
-                <UserPlus size={16} aria-hidden /> Inviter
-              </button>
+              {event.isOwner ? (
+                <button type="button" className="btn btn-snow btn-sm" data-tour="invite" onClick={() => setInviteOpen(true)}>
+                  <UserPlus size={16} aria-hidden /> Inviter
+                </button>
+              ) : (
+                <button type="button" className="btn btn-icon btn-sm text-snow hover:bg-snow/10" data-tour="invite" onClick={() => setInviteOpen(true)} aria-label="Inviter">
+                  <UserPlus size={19} aria-hidden />
+                </button>
+              )}
               <button type="button" className="btn btn-icon btn-sm text-snow hover:bg-snow/10" onClick={() => setSettingsOpen(true)} aria-label="Réglages de l’événement">
                 <MoreHorizontal size={20} />
               </button>
             </div>
+            {!event.isOwner && (
+              // Invité : ce qu'on vient faire ici, c'est offrir (et écrire sa liste), pas inviter.
+              <div className="mt-6 grid grid-cols-2 gap-3 sm:flex">
+                <button type="button" data-tour="tab-offrir" className={`btn h-13 text-base ${tab === "offrir" ? "btn-primary" : "btn-snow"}`} onClick={() => show("offrir")}>
+                  <Gift size={18} aria-hidden /> Offrir{others.length ? ` · ${others.length}` : ""}
+                </button>
+                <button type="button" data-tour="tab-ma-liste" className={`btn h-13 text-base ${tab === "ma-liste" ? "btn-primary" : "btn-snow"}`} onClick={() => show("ma-liste")}>
+                  <ListChecks size={18} aria-hidden /> Ma liste
+                </button>
+              </div>
+            )}
           </motion.div>
         </header>
       </div>
@@ -115,7 +136,7 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
               aria-selected={tab === t}
               aria-controls="panel"
               onClick={() => setParams({ vue: t === "offrir" ? "offrir" : null })}
-              className={`relative rounded-full px-5 py-2.5 text-sm font-semibold transition-colors ${tab === t ? "text-snow" : "text-ink/70 hover:text-ink"}`}
+              className={`relative rounded-full px-5 py-2.5 text-sm font-semibold transition-colors ${tab === t ? "text-snow" : "bg-card text-ink shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1.5px_var(--line-strong)]"}`}
             >
               {tab === t && <motion.span layoutId="event-tab" className="absolute inset-0 rounded-full bg-red" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
               <span className="relative">{label}</span>
@@ -125,7 +146,7 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
       </div>
 
       <main id="contenu" className="mx-auto max-w-6xl px-4 pb-28 pt-10 sm:px-6" >
-        <div id="panel" role="tabpanel">
+        <div id="panel" role="tabpanel" className="scroll-mt-20">
           {tab === "ma-liste" ? (
             <ListsPanel
               event={event}

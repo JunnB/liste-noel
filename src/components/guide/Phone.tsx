@@ -204,8 +204,10 @@ export function MiniButton({ children, tone = "primary", className = "" }: { chi
   );
 }
 
-/** Le haut d'une page de Noël : titre et onglets. */
+/** Le haut d'une page de Noël, vue d'un invité : titre, gros boutons Offrir / Ma liste, onglets. */
 export function MiniEventHeader({ tab, offrirTap }: { tab: "ma-liste" | "offrir"; offrirTap?: React.ReactNode }) {
+  const big = (active: boolean) =>
+    `flex min-h-9 items-center justify-center rounded-full px-3 text-[0.75rem] font-semibold ${active ? "bg-red text-snow" : "bg-snow text-ink"}`;
   return (
     <>
       <div className="bg-ink pb-4 text-snow">
@@ -216,11 +218,15 @@ export function MiniEventHeader({ tab, offrirTap }: { tab: "ma-liste" | "offrir"
             <p className="font-display text-[1.7rem] leading-none">Noël 2026</p>
             <p className="font-display text-xl italic text-gold-soft">J-19</p>
           </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {offrirTap ?? <span className={big(tab === "offrir")}>🎁 Offrir · 3</span>}
+            <span className={big(tab === "ma-liste")}>Ma liste</span>
+          </div>
         </div>
       </div>
       <div className="flex gap-1 border-b border-[var(--line)] px-3 py-1.5">
-        <span className={`rounded-full px-3 py-1.5 text-[0.72rem] font-semibold ${tab === "ma-liste" ? "bg-red text-snow" : "text-ink/70"}`}>Ma liste</span>
-        {offrirTap ?? <span className={`rounded-full px-3 py-1.5 text-[0.72rem] font-semibold ${tab === "offrir" ? "bg-red text-snow" : "text-ink/70"}`}>Offrir · 3</span>}
+        <span className={`rounded-full px-3 py-1.5 text-[0.72rem] font-semibold ${tab === "ma-liste" ? "bg-red text-snow" : "bg-card text-ink shadow-[0_0_0_1px_var(--line)]"}`}>Ma liste</span>
+        <span className={`rounded-full px-3 py-1.5 text-[0.72rem] font-semibold ${tab === "offrir" ? "bg-red text-snow" : "bg-card text-ink shadow-[0_0_0_1px_var(--line)]"}`}>Offrir · 3</span>
       </div>
     </>
   );

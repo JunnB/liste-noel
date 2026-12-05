@@ -68,7 +68,7 @@ const steps: TourStep[] = [
     vue: "ma-liste",
     target: "tab-offrir",
     title: "Offrir",
-    text: "Les listes des autres sont dans l’onglet « Offrir ». Touche-le.",
+    text: "Les listes des autres sont dans « Offrir ». Touche-le.",
     click: true,
   },
   {
@@ -89,7 +89,7 @@ const steps: TourStep[] = [
     page: "event",
     target: "invite",
     title: "Inviter",
-    text: "Pour faire venir quelqu’un de la famille : un lien à envoyer par WhatsApp ou par message.",
+    text: "Ce bouton sert à faire venir quelqu’un de la famille : un lien à envoyer par WhatsApp ou par message.",
   },
   {
     page: "any",
