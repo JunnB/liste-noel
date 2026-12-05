@@ -160,19 +160,18 @@ export function BulkAddView() {
                 ))}
               </ul>
             )}
+
+            {items.length > 0 && dest && (
+              <div className="sticky bottom-4 z-10">
+                <button type="button" className="btn btn-primary w-full shadow-lg" disabled={busy} onClick={submit}>
+                  {busy ? "Ajout…" : `Ajouter ${items.length} envie${items.length > 1 ? "s" : ""} à ${listLabel(dest)}`}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </main>
 
-      {items.length > 0 && dest && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--line)] bg-paper/95 p-4 backdrop-blur">
-          <div className="mx-auto max-w-xl">
-            <button type="button" className="btn btn-primary w-full" disabled={busy} onClick={submit}>
-              {busy ? "Ajout…" : `Ajouter ${items.length} envie${items.length > 1 ? "s" : ""} à ${listLabel(dest)}`}
-            </button>
-          </div>
-        </div>
-      )}
     </>
   );
 }
