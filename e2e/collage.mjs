@@ -63,18 +63,18 @@ try {
   await page.getByRole("button", { name: "Prendre ou choisir une photo" }).click();
   await (await chooser).setFiles(`${OUT}/photo.png`);
   await page.getByText("Photo ajoutée").waitFor({ timeout: 20000 });
-  await page.locator('.collage-tile:has-text("Maison de poupée") img').waitFor();
+  await page.locator('.collage-tile[aria-label*="Maison de poupée"] img').waitFor();
   log("photo envoyée");
 
   // Adresse d'image collée.
   await page.getByRole("button", { name: "Photo de « Peluche licorne »" }).click();
   await page.getByPlaceholder("https://…jpg", { exact: true }).fill("https://cdn.rebrickable.com/media/sets/75375-1.jpg");
   await page.getByRole("button", { name: "Utiliser" }).click();
-  await page.locator('.collage-tile:has-text("Peluche licorne") img').waitFor();
+  await page.locator('.collage-tile[aria-label*="Peluche licorne"] img').waitFor();
   log("adresse d'image ok");
 
   // Image automatique du lien LEGO (aperçu en tâche de fond).
-  await page.locator('.collage-tile:has-text("Millennium") img').waitFor({ timeout: 30000 }).then(
+  await page.locator('.collage-tile[aria-label*="Millennium"] img').waitFor({ timeout: 30000 }).then(
     () => log("image LEGO automatique"),
     () => log("image LEGO pas encore là (aperçu lent)"),
   );
