@@ -108,6 +108,34 @@ try {
   if (pagesInPdf !== 1) throw new Error(`PDF : ${pagesInPdf} pages au lieu de 1`);
   await p2.setViewportSize({ width: 794, height: 1123 });
   await p2.screenshot({ path: `${OUT}/collage-print.png` });
+
+  // Style scrapbooking : écriture à la main, photos penchées, scotch, dessins,
+  // et rien qui déborde de la feuille.
+  const look = await p2.evaluate(async () => {
+    await document.fonts.ready;
+    const sheet = document.querySelector(".collage-sheet").getBoundingClientRect();
+    const title = getComputedStyle(document.querySelector(".collage-title")).fontFamily;
+    const tilts = [...document.querySelectorAll(".collage-glued")].map((g) => getComputedStyle(g).transform);
+    const outside = [...document.querySelectorAll(".collage-glued")].filter((g) => {
+      const r = g.getBoundingClientRect();
+      return r.left < sheet.left || r.right > sheet.right || r.top < sheet.top || r.bottom > sheet.bottom;
+    }).length;
+    return {
+      title,
+      handFont: [...document.fonts].some((f) => /caveat/i.test(f.family) && f.status === "loaded"),
+      tilted: tilts.filter((t) => t !== "none" && !t.startsWith("matrix(1, 0, 0, 1")).length,
+      tiles: tilts.length,
+      tapes: document.querySelectorAll(".collage-tape").length,
+      stickers: document.querySelectorAll(".collage-sticker").length,
+      doodles: document.querySelectorAll(".collage-doodle").length,
+      outside,
+    };
+  });
+  log("scrapbook", JSON.stringify(look));
+  if (!look.handFont) throw new Error("police manuscrite non chargée");
+  if (look.tilted !== look.tiles) throw new Error("photos pas penchées");
+  if (look.tapes === 0 || look.doodles === 0) throw new Error("ni scotch ni dessins");
+  if (look.outside) throw new Error(`${look.outside} photo(s) débordent de la feuille`);
   console.log(errors.length ? `ERREURS:\n${errors.join("\n")}` : "OK, aucune erreur");
 } catch (e) {
   console.log("ÉCHEC", e.message.slice(0, 600), errors.join("\n"));
