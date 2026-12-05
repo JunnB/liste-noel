@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, Download, RotateCcw, Smartphone } from "lucide-react";
+import { useConvexAuth } from "convex/react";
+import { ArrowLeft, ArrowRight, Check, Compass, Download, RotateCcw, Smartphone } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -8,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Logo, Star } from "../Logo";
 import { chapters, type Chapter, type Platform } from "./chapters";
 import { Phone } from "./Phone";
+import { useTour } from "../tour/Tour";
 
 const DONE_KEY = "guide:fait";
 
@@ -85,7 +87,6 @@ export function GuideView() {
 }
 
 function Menu({ done, onOpen }: { done: string[]; onOpen: (id: string) => void }) {
-  const firstTodo = chapters.find((c) => !done.includes(c.id)) ?? chapters[0];
   return (
     <>
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}>
@@ -94,14 +95,14 @@ function Menu({ done, onOpen }: { done: string[]; onOpen: (id: string) => void }
           Apprendre <em>en essayant</em>
         </h1>
         <p className="mt-4 max-w-xl text-lg text-muted">
-          Chaque leçon se fait sur un faux téléphone : touche ce qui brille en doré, l’écran suit. Rien n’est enregistré, tu peux te tromper autant que tu veux.
+          D’abord la visite de l’appli, sur tes vrais écrans. Ensuite, des leçons sur un faux téléphone : touche ce qui brille en doré, l’écran suit. Rien n’est enregistré, tu peux te tromper autant que tu veux.
         </p>
-        <button type="button" className="btn btn-primary mt-6 h-13 px-6 text-base" onClick={() => onOpen(firstTodo.id)}>
-          {done.length === 0 ? "Commencer" : "Continuer"} <ArrowRight size={18} aria-hidden />
-        </button>
       </motion.div>
 
-      <ol className="mt-12 grid gap-4 sm:grid-cols-2">
+      <TourCard />
+
+      <h2 className="mt-12 text-3xl">S’entraîner sur un faux téléphone</h2>
+      <ol className="mt-5 grid gap-4 sm:grid-cols-2">
         {chapters.map((c, i) => {
           const ok = done.includes(c.id);
           return (
@@ -132,6 +133,34 @@ function Menu({ done, onOpen }: { done: string[]; onOpen: (id: string) => void }
 
       <InstallCard />
     </>
+  );
+}
+
+/** La visite guidée sur les vrais écrans de l'app (il faut être connecté). */
+function TourCard() {
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { start } = useTour();
+  return (
+    <section className="mt-10 flex flex-col gap-5 rounded-[28px] bg-red p-7 text-snow sm:flex-row sm:items-center sm:justify-between sm:p-8">
+      <div className="flex items-start gap-4">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-snow/15">
+          <Compass size={26} aria-hidden />
+        </span>
+        <div>
+          <h2 className="text-3xl">La visite de l’appli</h2>
+          <p className="mt-1 max-w-md text-snow/85">Une minute sur tes vrais écrans : chaque bouton important s’éclaire, une bulle explique à quoi il sert.</p>
+        </div>
+      </div>
+      {isLoading ? null : isAuthenticated ? (
+        <button type="button" className="btn btn-snow h-13 px-6 text-base" onClick={start}>
+          Faire la visite <ArrowRight size={18} aria-hidden />
+        </button>
+      ) : (
+        <Link href="/connexion?next=/guide" className="btn btn-snow h-13 px-6 text-base">
+          Se connecter d’abord <ArrowRight size={18} aria-hidden />
+        </Link>
+      )}
+    </section>
   );
 }
 

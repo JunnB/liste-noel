@@ -32,6 +32,7 @@ export function TopBar({ tone = "ink" }: { tone?: "ink" | "snow" }) {
             <Link
               key={l.href}
               href={l.href}
+              data-tour={l.href === "/hotte" ? "nav-hotte" : undefined}
               aria-current={l.active ? "page" : undefined}
               className={`btn btn-sm shrink-0 gap-1.5 whitespace-nowrap ${
                 l.active
@@ -49,6 +50,7 @@ export function TopBar({ tone = "ink" }: { tone?: "ink" | "snow" }) {
           ))}
           <Link
             href="/guide"
+            data-tour="nav-guide"
             aria-label="Le petit guide"
             title="Le petit guide"
             className={`btn btn-icon btn-sm ${snow ? "text-snow/85 hover:bg-snow/10 hover:text-snow" : "text-ink/75 hover:bg-ink/5 hover:text-ink"}`}

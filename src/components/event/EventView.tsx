@@ -88,7 +88,7 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <AvatarStack people={event.people} max={7} />
               <span className="mr-auto text-sm text-snow/75">{event.people.length > 1 ? `${event.people.length} personnes` : "Juste toi pour l’instant"}</span>
-              <button type="button" className="btn btn-snow btn-sm" onClick={() => setInviteOpen(true)}>
+              <button type="button" className="btn btn-snow btn-sm" data-tour="invite" onClick={() => setInviteOpen(true)}>
                 <UserPlus size={16} aria-hidden /> Inviter
               </button>
               <button type="button" className="btn btn-icon btn-sm text-snow hover:bg-snow/10" onClick={() => setSettingsOpen(true)} aria-label="Réglages de l’événement">
@@ -111,6 +111,7 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
               key={t}
               role="tab"
               type="button"
+              data-tour={`tab-${t}`}
               aria-selected={tab === t}
               aria-controls="panel"
               onClick={() => setParams({ vue: t === "offrir" ? "offrir" : null })}
