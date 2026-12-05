@@ -72,7 +72,7 @@ export default defineSchema({
     eventId: v.id("events"),
     mode: v.union(v.literal("solo"), v.literal("group")),
     buyerId: v.id("users"), // la personne qui achète (et avance l'argent)
-    price: v.optional(v.number()), // prix réel, obligatoire en groupe
+    price: v.optional(v.number()), // prix réel ; absent en groupe = cagnotte libre
     purchased: v.boolean(),
   })
     .index("by_wish", ["wishId"])

@@ -79,15 +79,16 @@ export const takeSolo = mutation({
 
 /** « On se le partage » : je lance un cadeau commun et je l'achète. */
 export const startGroup = mutation({
-  args: { wishId: v.id("wishes"), price: v.number(), myAmount: v.number() },
+  args: { wishId: v.id("wishes"), price: v.optional(v.number()), myAmount: v.number() },
   handler: async (ctx, { wishId, price, myAmount }) => {
     const { wish, userId, existing } = await loadWishForGiver(ctx, wishId);
     if (existing) fail("Quelqu'un s'en occupe déjà. Tu peux rejoindre sa cagnotte.");
-    const total = cleanPrice(price);
-    if (!total || total <= 0) fail("Indique le prix du cadeau pour lancer le partage.");
+    // Sans prix : cagnotte libre, chacun met ce qu'il veut.
+    const total = price === undefined ? undefined : cleanPrice(price);
+    if (total !== undefined && (!total || total <= 0)) fail("Indique un prix, ou laisse vide pour une cagnotte libre.");
     const amount = cleanPrice(myAmount) ?? 0;
     if (amount <= 0) fail("Indique ta part.");
-    if (amount > total) fail("Ta part dépasse le prix du cadeau.");
+    if (total !== undefined && amount > total) fail("Ta part dépasse le prix du cadeau.");
     const claimId = await ctx.db.insert("claims", {
       wishId,
       eventId: wish.eventId,
@@ -105,7 +106,7 @@ export const startGroup = mutation({
       settled: true, // on ne se doit rien à soi-même
     });
     // On propose aux autres de participer. Jamais au destinataire.
-    if (amount < total) {
+    if (total === undefined || amount < total) {
       const members = await ctx.db
         .query("members")
         .withIndex("by_event", (q) => q.eq("eventId", wish.eventId))
@@ -117,7 +118,10 @@ export const startGroup = mutation({
           actor: userId,
           eventId: wish.eventId,
           kind: "group_started",
-          text: `${await nameOf(ctx, userId)} lance un cadeau commun pour ${await nameOf(ctx, wish.ownerId)} : « ${wish.title} » (${euros(total)}). Il reste ${euros(cents(total - amount))} à réunir.`,
+          text:
+            total === undefined
+              ? `${await nameOf(ctx, userId)} lance une cagnotte pour ${await nameOf(ctx, wish.ownerId)} : « ${wish.title} ». Chacun met ce qu’il veut.`
+              : `${await nameOf(ctx, userId)} lance un cadeau commun pour ${await nameOf(ctx, wish.ownerId)} : « ${wish.title} » (${euros(total)}). Il reste ${euros(cents(total - amount))} à réunir.`,
           link: giveLink(wish.eventId, wish.ownerId),
         },
       );
@@ -139,7 +143,7 @@ export const setShare = mutation({
     const shares = await sharesOf(ctx, claimId);
     const others = cents(shares.filter((s) => s.userId !== userId).reduce((t, s) => t + s.amount, 0));
     const left = cents((claim.price ?? 0) - others);
-    if (value > left + 0.001) {
+    if (claim.price !== undefined && value > left + 0.001) {
       fail(left > 0 ? `Il ne reste que ${left.toFixed(2).replace(".", ",")} € à financer.` : "Ce cadeau est déjà entièrement financé.");
     }
     const mine = shares.find((s) => s.userId === userId);
@@ -163,7 +167,7 @@ export const setShare = mutation({
       });
     }
     const wasFunded = cents(others + (mine?.amount ?? 0)) >= (claim.price ?? 0);
-    if (!wasFunded && cents(others + value) >= (claim.price ?? 0)) {
+    if (claim.price !== undefined && !wasFunded && cents(others + value) >= claim.price) {
       await notify(ctx, [...(await claimPeople(ctx, claim))], {
         actor: userId,
         eventId: claim.eventId,
