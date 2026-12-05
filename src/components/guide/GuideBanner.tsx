@@ -3,6 +3,7 @@
 import { ArrowRight, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
+import { useTour } from "../tour/Tour";
 import { useEffect, useState } from "react";
 
 const HIDE_KEY = "guide:masque";
@@ -10,6 +11,7 @@ const HIDE_KEY = "guide:masque";
 /** Sur l'accueil : une invitation au petit guide, qu'on peut fermer. */
 export function GuideBanner() {
   const [show, setShow] = useState(false);
+  const { start } = useTour();
 
   useEffect(() => {
     try {
@@ -38,20 +40,23 @@ export function GuideBanner() {
           className="relative mt-8 overflow-hidden rounded-[24px] bg-gold-soft"
           aria-label="Le petit guide"
         >
-          <Link href="/guide" className="flex items-center gap-4 p-5 pr-14 sm:p-6 sm:pr-16">
+          <div className="flex items-start gap-4 p-5 pr-14 sm:p-6 sm:pr-16">
             <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ink text-2xl" aria-hidden>
               👆
             </span>
-            <span className="min-w-0">
-              <span className="block font-display text-2xl leading-tight">Première fois ici ?</span>
-              <span className="block text-ink/75">
-                Le petit guide t’apprend tout en essayant : écrire ta liste, ajouter un article vu sur un site, offrir un cadeau.
-              </span>
-              <span className="mt-2 inline-flex items-center gap-1 font-semibold">
-                Ouvrir le guide <ArrowRight size={16} aria-hidden />
-              </span>
-            </span>
-          </Link>
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl leading-tight">Première fois ici ?</h2>
+              <p className="text-ink/75">Une visite d’une minute sur tes vrais écrans, et un petit guide pour ajouter un article vu sur un site.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className="btn btn-ink btn-sm" onClick={start}>
+                  Faire la visite <ArrowRight size={16} aria-hidden />
+                </button>
+                <Link href="/guide" className="btn btn-ghost btn-sm">
+                  Le petit guide
+                </Link>
+              </div>
+            </div>
+          </div>
           <button type="button" onClick={hide} className="btn btn-icon btn-sm absolute right-2 top-2 text-ink/60 hover:text-ink" aria-label="Masquer le guide">
             <X size={18} />
           </button>

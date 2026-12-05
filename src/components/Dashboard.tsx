@@ -160,6 +160,7 @@ function EventCard({ event, featured }: { event: EventSummary; featured: boolean
   return (
     <Link
       href={`/noel/${event._id}`}
+      data-tour="event-card"
       className={`group relative flex h-full min-h-64 flex-col justify-between overflow-hidden rounded-[28px] p-7 transition-transform duration-500 ease-[var(--ease-out-expo)] hover:-translate-y-1 ${
         featured ? "bg-ink text-snow" : "card"
       }`}
