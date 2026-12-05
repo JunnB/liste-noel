@@ -53,6 +53,7 @@ export default defineSchema({
     // Aperçu du lien (image Open Graph), récupéré en tâche de fond.
     image: v.optional(v.string()),
     previewOf: v.optional(v.string()), // l'URL pour laquelle l'aperçu a été cherché
+    previewVersion: v.optional(v.number()), // version de la recherche d'aperçu
   })
     .index("by_event", ["eventId"])
     .index("by_event_owner", ["eventId", "ownerId"]),
