@@ -6,16 +6,17 @@ import { findPrice } from "./pagePrice";
 import { fetchPage } from "./previews";
 
 /**
- * Rattrapage des prix : pour les envies qui ont un lien mais pas de prix, on
- * lit la page produit, puis, si le site bloque, Claude cherche le prix sur le
- * web (seulement si ANTHROPIC_API_KEY est défini). `apply: false` ne fait que
- * lire les pages et compter (rien n'est écrit, pas de recherche payante) ;
- * `apply: true` remplit les prix encore vides.
- * Lancé depuis le build (variable PRICE_SCAN=dry|apply).
+ * Rattrapage des prix des envies qui ont un lien mais pas de prix. Lancé
+ * depuis le build (variable PRICE_SCAN=dry|apply) :
+ * - la page produit est lue quand le site le permet ;
+ * - `prices` (variable PRICE_SET, liste { title, price } relevée à la main
+ *   sur le web) complète les sites qui bloquent, par nom exact d'envie.
+ * `apply: false` ne fait que lister (avec les liens) ; `apply: true` remplit
+ * les prix encore vides, sans jamais en écraser un.
  */
 type Candidate = { _id: Id<"wishes">; url: string; title: string };
-type Line = { title: string; site: string; prix: number | null; via: "page" | "web" | "-" };
-type Report = { mode: string; withoutPrice: number; found: number; notFound: number; aiSearch: boolean; lines: Line[] };
+type Line = { title: string; url: string; prix: number | null; via: "page" | "liste" | "-" };
+type Report = { mode: string; withoutPrice: number; found: number; notFound: number; lines: Line[] };
 
 export const candidates = internalQuery({
   args: {},
@@ -36,61 +37,30 @@ export const setIfEmpty = internalMutation({
   },
 });
 
-/** Ce que Claude a besoin de savoir pour chercher le prix (null : rien à faire). */
-export const forAi = internalQuery({
-  args: { wishId: v.id("wishes") },
-  handler: async (ctx, { wishId }): Promise<{ title: string; url?: string } | null> => {
-    const w = await ctx.db.get("wishes", wishId);
-    if (!w || w.price !== undefined || w.aiPriceTried || w.archived) return null;
-    return { title: w.title, url: w.url };
-  },
-});
-
-export const saveAiPrice = internalMutation({
-  args: { wishId: v.id("wishes"), price: v.optional(v.number()) },
-  handler: async (ctx, { wishId, price }) => {
-    const w = await ctx.db.get("wishes", wishId);
-    if (!w) return;
-    await ctx.db.patch("wishes", wishId, { aiPriceTried: true, ...(price !== undefined && w.price === undefined ? { price } : {}) });
-  },
-});
-
-function site(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "?";
-  }
-}
-
 export const scan = internalAction({
-  args: { apply: v.boolean() },
-  handler: async (ctx, { apply }): Promise<Report> => {
+  args: { apply: v.boolean(), prices: v.optional(v.array(v.object({ title: v.string(), price: v.number() }))) },
+  handler: async (ctx, { apply, prices = [] }): Promise<Report> => {
     const list: Candidate[] = await ctx.runQuery(internal.priceScan.candidates, {});
-    const ai = apply && !!process.env.ANTHROPIC_API_KEY;
+    const known = new Map(prices.filter((p) => p.price > 0 && p.price < 100000).map((p) => [p.title.trim(), Math.round(p.price * 100) / 100]));
     const lines: Line[] = [];
-    for (let i = 0; i < list.length; i += 6) {
+    for (let i = 0; i < list.length; i += 8) {
       await Promise.all(
-        list.slice(i, i + 6).map(async (w) => {
-          const line: Line = { title: w.title, site: site(w.url), prix: null, via: "-" };
+        list.slice(i, i + 8).map(async (w) => {
+          const line: Line = { title: w.title, url: w.url, prix: null, via: "-" };
           lines.push(line);
           const page = await fetchPage(w.url, true);
           const fromPage = page?.html ? findPrice(page.html) : null;
-          if (fromPage !== null) {
-            Object.assign(line, { prix: fromPage, via: "page" });
-            if (apply) await ctx.runMutation(internal.priceScan.setIfEmpty, { wishId: w._id, price: fromPage });
-            return;
-          }
-          if (!ai) return;
-          const fromWeb: number | null = await ctx.runAction(internal.aiPrice.findForWish, { wishId: w._id });
-          if (fromWeb !== null) Object.assign(line, { prix: fromWeb, via: "web" });
+          const fromList = known.get(w.title.trim()) ?? null;
+          const price = fromPage ?? fromList;
+          if (price === null) return;
+          Object.assign(line, { prix: price, via: fromPage !== null ? "page" : "liste" });
+          if (apply) await ctx.runMutation(internal.priceScan.setIfEmpty, { wishId: w._id, price });
         }),
       );
     }
     const found = lines.filter((l) => l.prix !== null).length;
-    const report: Report = { mode: apply ? "applied" : "dry", withoutPrice: list.length, found, notFound: list.length - found, aiSearch: ai, lines };
-    console.log(`Prix : ${found} trouvés sur ${list.length} (${apply ? "écrits" : "rien écrit"}${ai ? ", recherche web active" : ""})`);
-    for (const l of lines) console.log(`  ${l.prix === null ? "—" : `${l.prix} €`.padEnd(10)} ${l.via.padEnd(4)} ${l.site} · ${l.title.slice(0, 70)}`);
-    return report;
+    console.log(`Prix : ${found} trouvés sur ${list.length} (${apply ? "écrits" : "rien écrit"})`);
+    for (const l of lines) console.log(`  ${l.prix === null ? "—" : `${l.prix} €`} [${l.via}] ${l.title.slice(0, 70)} · ${l.url}`);
+    return { mode: apply ? "applied" : "dry", withoutPrice: list.length, found, notFound: list.length - found, lines };
   },
 });
