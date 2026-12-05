@@ -63,18 +63,18 @@ try {
   await page.getByRole("button", { name: "Prendre ou choisir une photo" }).click();
   await (await chooser).setFiles(`${OUT}/photo.png`);
   await page.getByText("Photo ajoutée").waitFor({ timeout: 20000 });
-  await page.locator('.collage-tile:has-text("Maison de poupée") img').waitFor();
+  await page.locator('.collage-tile[aria-label*="Maison de poupée"] img').waitFor();
   log("photo envoyée");
 
   // Adresse d'image collée.
   await page.getByRole("button", { name: "Photo de « Peluche licorne »" }).click();
   await page.getByPlaceholder("https://…jpg", { exact: true }).fill("https://cdn.rebrickable.com/media/sets/75375-1.jpg");
   await page.getByRole("button", { name: "Utiliser" }).click();
-  await page.locator('.collage-tile:has-text("Peluche licorne") img').waitFor();
+  await page.locator('.collage-tile[aria-label*="Peluche licorne"] img').waitFor();
   log("adresse d'image ok");
 
   // Image automatique du lien LEGO (aperçu en tâche de fond).
-  await page.locator('.collage-tile:has-text("Millennium") img').waitFor({ timeout: 30000 }).then(
+  await page.locator('.collage-tile[aria-label*="Millennium"] img').waitFor({ timeout: 30000 }).then(
     () => log("image LEGO automatique"),
     () => log("image LEGO pas encore là (aperçu lent)"),
   );
@@ -111,10 +111,11 @@ try {
 
   // Style scrapbooking : écriture à la main, photos penchées, scotch, dessins,
   // et rien qui déborde de la feuille.
+  await p2.waitForFunction(() => document.querySelectorAll(".collage-tile img[data-cut]").length >= 2, null, { timeout: 20000 }).catch(() => {});
   const look = await p2.evaluate(async () => {
     await document.fonts.ready;
     const sheet = document.querySelector(".collage-sheet").getBoundingClientRect();
-    const title = getComputedStyle(document.querySelector(".collage-title")).fontFamily;
+    const title = getComputedStyle(document.querySelector(".collage-head h2")).fontFamily;
     const tilts = [...document.querySelectorAll(".collage-glued")].map((g) => getComputedStyle(g).transform);
     const outside = [...document.querySelectorAll(".collage-glued")].filter((g) => {
       const r = g.getBoundingClientRect();
@@ -126,6 +127,9 @@ try {
       tilted: tilts.filter((t) => t !== "none" && !t.startsWith("matrix(1, 0, 0, 1")).length,
       tiles: tilts.length,
       tapes: document.querySelectorAll(".collage-tape").length,
+      cut: document.querySelectorAll(".collage-tile img[data-cut]").length,
+      raw: document.querySelectorAll(".collage-tile img.collage-raw").length,
+      sizes: [...document.querySelectorAll(".collage-glued")].map((g) => Math.round(g.getBoundingClientRect().width)).join(","),
       stickers: document.querySelectorAll(".collage-sticker").length,
       doodles: document.querySelectorAll(".collage-doodle").length,
       outside,
@@ -135,6 +139,7 @@ try {
   if (!look.handFont) throw new Error("police manuscrite non chargée");
   if (look.tilted !== look.tiles) throw new Error("photos pas penchées");
   if (look.tapes === 0 || look.doodles === 0) throw new Error("ni scotch ni dessins");
+  if (look.cut < 2) throw new Error(`jouets pas détourés (${look.cut})`);
   if (look.outside) throw new Error(`${look.outside} photo(s) débordent de la feuille`);
   console.log(errors.length ? `ERREURS:\n${errors.join("\n")}` : "OK, aucune erreur");
 } catch (e) {

@@ -6,7 +6,9 @@
 export type Scrap = {
   /** Inclinaison de la photo, en degrés. */
   tilt: number;
-  /** Décalage dans sa case, en % de la case. */
+  /** Taille dans sa case (1 = toute la case). */
+  scale: number;
+  /** Décalage dans sa case, en % de la taille du jouet. */
   dx: number;
   dy: number;
   /** Contour découpé aux ciseaux (clip-path). */
@@ -26,7 +28,7 @@ const TAPES: TapeColor[] = ["red", "green", "gold", "blue", "pink"];
 const INKS: InkColor[] = ["red", "green", "blue"];
 const STICKERS: StickerKind[] = ["star", "heart", "dot"];
 
-function hash(s: string): number {
+export function hash(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -73,8 +75,11 @@ export function scrapLook(id: string, index: number): Scrap {
   // Alterne le sens d'une photo à l'autre pour éviter que tout penche pareil.
   const side = index % 2 === 0 ? 1 : -1;
   const tilt = round(side * (1.2 + rnd() * 3.3));
-  const dx = round((rnd() - 0.5) * 4);
-  const dy = round((rnd() - 0.5) * 4);
+  // Des grands et des petits, pas rangés au cordeau.
+  const scale = Math.round((0.62 + rnd() * 0.38) * 100) / 100;
+  const room = (1 / scale - 1) * 45 + 9;
+  const dx = round((rnd() - 0.5) * 2 * room);
+  const dy = round((rnd() - 0.5) * 2 * room);
   const cut = scissorCut(rnd);
   const useSticker = rnd() < 0.3;
   const tape = useSticker ? null : { color: TAPES[(index + Math.floor(rnd() * 2)) % TAPES.length], angle: round((rnd() - 0.5) * 14), left: round(30 + rnd() * 40) };
@@ -83,7 +88,7 @@ export function scrapLook(id: string, index: number): Scrap {
     useSticker || rnd() < 0.25
       ? { kind: stickerKind, corner: useSticker ? (rnd() < 0.5 ? "tl" : "tr") : pick(["bl", "br"] as const), color: pick(INKS) }
       : null;
-  return { tilt, dx, dy, cut, tape, sticker: sticker as Scrap["sticker"], ink: INKS[index % INKS.length] };
+  return { tilt, scale, dx, dy, cut, tape, sticker: sticker as Scrap["sticker"], ink: INKS[index % INKS.length] };
 }
 
 /** Décorations dessinées dans les marges de chaque feuille, elles aussi stables. */
@@ -110,4 +115,23 @@ export function sheetDoodles(seed: string, first: boolean): Doodle[] {
     rot: round((rnd() - 0.5) * 40),
     color: colors[(i + Math.floor(rnd() * 4)) % 4],
   }));
+}
+
+/**
+ * Mise en page « en vrac » d'une feuille : colonnes et lignes de largeurs
+ * inégales, et quelques jouets qui prennent deux cases quand il en reste.
+ */
+export function messyGrid(seed: string, count: number, cols: number, rows: number) {
+  const rnd = random(hash(`grid:${seed}`));
+  const tracks = (n: number) => Array.from({ length: n }, () => `${round(0.8 + rnd() * 0.45)}fr`).join(" ");
+  const free = cols * rows - count;
+  // Les grands sont pris avant la dernière ligne, pour que le remplissage tombe juste.
+  const candidates = Array.from({ length: Math.max(0, count - cols) }, (_, i) => i);
+  const big = new Set<number>();
+  for (let f = 0; f < free && candidates.length; f++) big.add(candidates.splice(Math.floor(rnd() * candidates.length), 1)[0]);
+  return {
+    columns: tracks(cols),
+    rows: tracks(rows),
+    span: (i: number) => (big.has(i) ? (cols > 1 ? "col" : "row") : null) as "col" | "row" | null,
+  };
 }
