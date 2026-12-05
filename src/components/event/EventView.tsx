@@ -108,10 +108,10 @@ export function EventView({ eventId }: { eventId: Id<"events"> }) {
             {!event.isOwner && (
               // Invité : ce qu'on vient faire ici, c'est offrir (et écrire sa liste), pas inviter.
               <div className="mt-6 grid grid-cols-2 gap-3 sm:flex">
-                <button type="button" className={`btn h-13 text-base ${tab === "offrir" ? "btn-primary" : "btn-snow"}`} onClick={() => show("offrir")}>
+                <button type="button" data-tour="tab-offrir" className={`btn h-13 text-base ${tab === "offrir" ? "btn-primary" : "btn-snow"}`} onClick={() => show("offrir")}>
                   <Gift size={18} aria-hidden /> Offrir{others.length ? ` · ${others.length}` : ""}
                 </button>
-                <button type="button" className={`btn h-13 text-base ${tab === "ma-liste" ? "btn-primary" : "btn-snow"}`} onClick={() => show("ma-liste")}>
+                <button type="button" data-tour="tab-ma-liste" className={`btn h-13 text-base ${tab === "ma-liste" ? "btn-primary" : "btn-snow"}`} onClick={() => show("ma-liste")}>
                   <ListChecks size={18} aria-hidden /> Ma liste
                 </button>
               </div>

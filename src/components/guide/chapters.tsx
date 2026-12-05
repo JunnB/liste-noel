@@ -800,14 +800,14 @@ const giveChapter: Chapter = {
   emoji: "🎁",
   steps: () => [
     {
-      say: "Pour voir les listes des autres, touche l’onglet « Offrir », en haut de ton Noël.",
+      say: "Pour voir les listes des autres, touche le gros bouton « Offrir », en haut de ton Noël.",
       screen: (next) => (
         <>
           <MiniEventHeader
             tab="ma-liste"
             offrirTap={
               <Tap onTap={next} round hand="bottom-right">
-                <span className="block rounded-full px-3 py-1.5 text-[0.72rem] font-semibold text-ink/70">Offrir · 3</span>
+                <span className="flex min-h-9 items-center justify-center rounded-full bg-snow px-3 text-[0.75rem] font-semibold text-ink">🎁 Offrir · 3</span>
               </Tap>
             }
           />
