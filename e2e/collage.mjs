@@ -68,7 +68,7 @@ try {
 
   // Adresse d'image collée.
   await page.getByRole("button", { name: "Photo de « Peluche licorne »" }).click();
-  await page.getByPlaceholder("https://…jpg").fill("https://cdn.rebrickable.com/media/sets/75375-1.jpg");
+  await page.getByPlaceholder("https://…jpg", { exact: true }).fill("https://cdn.rebrickable.com/media/sets/75375-1.jpg");
   await page.getByRole("button", { name: "Utiliser" }).click();
   await page.locator('.collage-tile:has-text("Peluche licorne") img').waitFor();
   log("adresse d'image ok");
