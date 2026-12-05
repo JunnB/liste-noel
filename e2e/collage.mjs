@@ -115,7 +115,7 @@ try {
   const look = await p2.evaluate(async () => {
     await document.fonts.ready;
     const sheet = document.querySelector(".collage-sheet").getBoundingClientRect();
-    const title = getComputedStyle(document.querySelector(".collage-title")).fontFamily;
+    const title = getComputedStyle(document.querySelector(".collage-head h2")).fontFamily;
     const tilts = [...document.querySelectorAll(".collage-glued")].map((g) => getComputedStyle(g).transform);
     const outside = [...document.querySelectorAll(".collage-glued")].filter((g) => {
       const r = g.getBoundingClientRect();
