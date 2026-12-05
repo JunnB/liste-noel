@@ -50,7 +50,9 @@ export const scan = internalAction({
           lines.push(line);
           const page = await fetchPage(w.url, true);
           const fromPage = page?.html ? findPrice(page.html) : null;
-          const fromList = known.get(w.title.trim()) ?? null;
+          // Nom exact, ou début d'un nom long (le bilan coupe les noms à 70 caractères).
+          const title = w.title.trim();
+          const fromList = known.get(title) ?? [...known].find(([t]) => t.length >= 40 && title.startsWith(t))?.[1] ?? null;
           const price = fromPage ?? fromList;
           if (price === null) return;
           Object.assign(line, { prix: price, via: fromPage !== null ? "page" : "liste" });
