@@ -61,7 +61,6 @@ export default defineSchema({
     // d'image collée) : prioritaire, jamais remplacée par l'aperçu.
     photoId: v.optional(v.id("_storage")),
     manualImage: v.optional(v.boolean()),
-    aiTried: v.optional(v.boolean()), // recherche d'image par Claude déjà faite
   })
     .index("by_event", ["eventId"])
     .index("by_event_owner", ["eventId", "ownerId"]),

@@ -79,6 +79,15 @@ try {
     () => log("image LEGO pas encore là (aperçu lent)"),
   );
 
+  // Réponse de Claude ou Grok collée : chaque lien va sur son numéro.
+  await page.getByRole("button", { name: "Copier la demande" }).waitFor();
+  const before = await page.locator(".collage-tile img").count();
+  await page.getByPlaceholder(/1\. https/).fill("Voici :\n1. https://cdn.rebrickable.com/media/sets/10281-1.jpg\n2. https://exemple.invalid/x.jpg\n3. rien");
+  await page.getByRole("button", { name: "Ranger les images" }).click();
+  await page.getByText(/1 image ajoutée, 1 lien/).waitFor({ timeout: 30000 });
+  if ((await page.locator(".collage-tile img").count()) !== before + 1) throw new Error("image collée absente");
+  log("réponse de l'IA rangée");
+
   // Retirer du collage puis remettre.
   await page.getByRole("button", { name: "Photo de « Livre de contes »" }).click();
   await page.getByRole("button", { name: "Retirer du collage" }).click();

@@ -2,7 +2,6 @@ import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { findTitle, titleFromUrl } from "./titles";
-import { canManageList, fail, isSurprise, requireUser } from "./lib";
 
 /** Refuse les adresses internes : on ne va chercher que des pages publiques. */
 function isPublicHttpUrl(raw: string): URL | null {
@@ -197,10 +196,6 @@ export const savePreview = internalMutation({
     if (!wish || wish.url !== url) return;
     // Photo choisie à la main entre-temps : seul le nom peut encore changer.
     if (wish.manualImage) image = wish.image;
-    // Rien trouvé (site qui bloque) : Claude cherche le produit ailleurs, une fois.
-    if (!image && !wish.aiTried && !wish.manualImage && process.env.ANTHROPIC_API_KEY) {
-      await ctx.scheduler.runAfter(Math.round(Math.random() * 30_000), internal.aiImage.findForWish, { wishId });
-    }
     await ctx.db.patch("wishes", wishId, {
       image,
       previewOf: url,
@@ -225,57 +220,12 @@ export const backfill = internalMutation({
   returns: v.number(),
   handler: async (ctx) => {
     let n = 0;
-    let ai = 0;
-    const withAi = !!process.env.ANTHROPIC_API_KEY;
     for await (const w of ctx.db.query("wishes")) {
-      // Déjà cherchée sans succès : au tour de Claude (une seule fois, 30 par déploiement).
-      if (withAi && w.url && !w.image && !w.manualImage && !w.aiTried && !w.archived && (w.previewVersion ?? 1) >= PREVIEW_VERSION && ai < 30) {
-        await ctx.scheduler.runAfter(ai * 15_000, internal.aiImage.findForWish, { wishId: w._id });
-        ai++;
-        continue;
-      }
       if (!w.url || w.image || w.manualImage || w.archived || (w.previewVersion ?? 1) >= PREVIEW_VERSION) continue;
       await ctx.db.patch("wishes", w._id, { previewVersion: PREVIEW_VERSION });
       await ctx.scheduler.runAfter(n * 400, internal.previews.fetchPreview, { wishId: w._id, url: w.url });
       n++;
     }
-    return n + ai;
-  },
-});
-
-export const wishForAi = internalQuery({
-  args: { wishId: v.id("wishes") },
-  handler: async (ctx, { wishId }) => {
-    const w = await ctx.db.get("wishes", wishId);
-    if (!w || w.image || w.manualImage || w.aiTried || w.archived) return null;
-    return { title: w.title, url: w.url };
-  },
-});
-
-export const wishForAiByUser = internalQuery({
-  args: { wishId: v.id("wishes") },
-  handler: async (ctx, { wishId }) => {
-    const userId = await requireUser(ctx);
-    const w = await ctx.db.get("wishes", wishId);
-    if (!w) fail("Cette envie n'existe plus.");
-    const ok = isSurprise(w) ? w.addedBy === userId : await canManageList(ctx, userId, w.ownerId);
-    if (!ok) fail("Tu ne peux modifier que ce que tu as écrit.");
-    return { title: w.title, url: w.url };
-  },
-});
-
-export const saveAiImage = internalMutation({
-  args: { wishId: v.id("wishes"), image: v.optional(v.string()), force: v.optional(v.boolean()) },
-  handler: async (ctx, { wishId, image, force }) => {
-    const w = await ctx.db.get("wishes", wishId);
-    if (!w) return;
-    if (force && image) {
-      if (w.photoId) await ctx.storage.delete(w.photoId);
-      await ctx.db.patch("wishes", wishId, { image, photoId: undefined, manualImage: true, aiTried: true });
-      return;
-    }
-    // Entre-temps, une image est arrivée ou a été choisie : on n'y touche pas.
-    if (w.image || w.manualImage) return void (await ctx.db.patch("wishes", wishId, { aiTried: true }));
-    await ctx.db.patch("wishes", wishId, { image, aiTried: true });
+    return n;
   },
 });

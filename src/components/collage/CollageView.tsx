@@ -1,7 +1,7 @@
 "use client";
 
-import { useAction, useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Camera, EyeOff, Gift, ImagePlus, Link2, Printer, RotateCcw, Sparkles, Star } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { ArrowLeft, Camera, EyeOff, Gift, ImagePlus, Link2, Printer, RotateCcw, Star } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import { PageLoader } from "../RequireAuth";
 import { Sheet } from "../Sheet";
 import { TopBar } from "../TopBar";
 import { useToast } from "../Toast";
+import { AskAi } from "./AskAi";
 import { paginate } from "./layout";
 import { shrinkImage } from "./photo";
 
@@ -103,9 +104,10 @@ export function CollageView({ eventId }: { eventId: Id<"events"> }) {
               <strong>
                 {missing} jouet{missing > 1 ? "s" : ""} sans image.
               </strong>{" "}
-              Certains sites (Smyths, Fnac…) empêchent de récupérer leurs photos. Touche le jouet : une capture d’écran de sa page sur le site fait très bien l’affaire.
+              Certains sites (Smyths, Fnac…) empêchent de récupérer leurs photos. Fais-les chercher par Claude ou Grok ci-dessous, ou touche un jouet pour envoyer une capture d’écran.
             </p>
           )}
+          {missing > 0 && <AskAi missing={shown.filter((w) => !w.image)} />}
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <button type="button" className="btn btn-primary" onClick={() => window.print()} disabled={shown.length === 0}>
@@ -183,8 +185,6 @@ function PhotoEditor({ wish, onHide, onDone }: { wish: Wish; onHide: () => void;
   const setPhoto = useMutation(api.wishes.setPhoto);
   const setImageUrl = useMutation(api.wishes.setImageUrl);
   const resetImage = useMutation(api.wishes.resetImage);
-  const searchAi = useAction(api.aiImage.searchNow);
-  const [searching, setSearching] = useState(false);
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -218,28 +218,6 @@ function PhotoEditor({ wish, onHide, onDone }: { wish: Wish; onHide: () => void;
         // eslint-disable-next-line @next/next/no-img-element
         <img src={wish.image} alt="" referrerPolicy="no-referrer" className="mx-auto max-h-48 rounded-2xl bg-white object-contain" />
       )}
-      <button
-        type="button"
-        className="btn btn-primary"
-        disabled={busy || searching}
-        onClick={async () => {
-          setSearching(true);
-          try {
-            const r = await searchAi({ wishId: wish._id });
-            if (r === "ok") {
-              toast("Image trouvée");
-              onDone();
-            } else if (r === "introuvable") toast("Pas trouvé d’image sûre pour ce jouet : essaie une capture d’écran", "error");
-            else toast("La recherche par IA n’est pas encore activée", "error");
-          } catch (e) {
-            toast(errorMessage(e), "error");
-          } finally {
-            setSearching(false);
-          }
-        }}
-      >
-        <Sparkles size={18} aria-hidden /> {searching ? "Recherche en cours… (jusqu’à une minute)" : "Chercher l’image avec l’IA"}
-      </button>
       <input
         ref={fileRef}
         type="file"
@@ -251,7 +229,7 @@ function PhotoEditor({ wish, onHide, onDone }: { wish: Wish; onHide: () => void;
           if (f) void upload(f);
         }}
       />
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => fileRef.current?.click()}>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileRef.current?.click()}>
         <Camera size={18} aria-hidden /> {busy ? "Envoi…" : "Prendre ou choisir une photo"}
       </button>
       <p className="text-xs text-muted">
