@@ -121,14 +121,22 @@ export function sheetDoodles(seed: string, first: boolean): Doodle[] {
  * Mise en page « en vrac » d'une feuille : colonnes et lignes de largeurs
  * inégales, et quelques jouets qui prennent deux cases quand il en reste.
  */
-export function messyGrid(seed: string, count: number, cols: number, rows: number) {
+export function messyGrid(seed: string, favorites: boolean[], cols: number, rows: number) {
   const rnd = random(hash(`grid:${seed}`));
   const tracks = (n: number) => Array.from({ length: n }, () => `${round(0.8 + rnd() * 0.45)}fr`).join(" ");
-  const free = cols * rows - count;
-  // Les grands sont pris avant la dernière ligne, pour que le remplissage tombe juste.
-  const candidates = Array.from({ length: Math.max(0, count - cols) }, (_, i) => i);
+  const count = favorites.length;
+  let free = cols * rows - count;
+  // Les favoris (rangés en tête de liste) prennent deux cases, tant qu'il y a la place.
   const big = new Set<number>();
-  for (let f = 0; f < free && candidates.length; f++) big.add(candidates.splice(Math.floor(rnd() * candidates.length), 1)[0]);
+  favorites.forEach((f, i) => {
+    if (f && free > 0) (big.add(i), free--);
+  });
+  // S'il reste de la place et pas de favori sur la feuille, quelques jouets au hasard
+  // grossissent aussi, pris avant la dernière ligne pour que le remplissage tombe juste.
+  if (big.size === 0) {
+    const candidates = Array.from({ length: Math.max(0, count - cols) }, (_, i) => i);
+    for (let f = 0; f < free && candidates.length; f++) big.add(candidates.splice(Math.floor(rnd() * candidates.length), 1)[0]);
+  }
   return {
     columns: tracks(cols),
     rows: tracks(rows),
