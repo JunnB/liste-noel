@@ -88,6 +88,7 @@ try {
   await A.page.locator("dialog[open]").getByRole("button", { name: "Créer sa liste" }).click();
   await A.page.getByRole("heading", { name: /La liste de Léo/ }).waitFor();
   await addWish(A, { title: "Un camion de pompiers", price: "35" });
+  await addWish(A, { title: "Une draisienne", price: "150" });
   await shot(A, "06b-liste-enfant");
   await A.page.getByRole("tablist", { name: "Quelle liste" }).getByRole("tab", { name: "Ma liste" }).click();
   await A.page.getByRole("heading", { name: "Une théière en fonte" }).waitFor();
@@ -167,7 +168,22 @@ try {
   await C.page.locator("dialog[open]").getByRole("button", { name: /Compléter/ }).click();
   await C.page.locator("dialog[open]").getByRole("button", { name: "Valider ma part" }).click();
   await legoC.getByText("Financé").waitFor();
+  // Qui achète, et à qui rembourser : écrit en clair sur la carte.
+  await legoC.getByText("Léa achète le cadeau.").waitFor();
+  await legoC.getByText(/Tu lui rembourseras 380/).waitFor();
   await shot(C, "12-offrir-desktop");
+  // Paul reprend l'achat, puis Léa le reprend : chacun voit à qui il doit.
+  await legoC.getByRole("button", { name: "C’est moi qui l’achète" }).click();
+  await legoC.getByText("C’est toi qui achètes.").waitFor();
+  await legoC.getByText(/Les autres te remboursent 300/).waitFor();
+  await B.page.goto(eventUrl + "?vue=offrir");
+  await lego.getByText("Paul achète le cadeau.").waitFor();
+  await lego.getByText(/Tu lui rembourseras 300/).waitFor();
+  await shot(B, "12c-acheteur-change-mobile");
+  await lego.getByRole("button", { name: "C’est moi qui l’achète" }).click();
+  await lego.getByText("C’est toi qui achètes.").waitFor();
+  await legoC.getByText("Léa achète le cadeau.").waitFor();
+  log("changement d'acheteur OK");
 
   // ── Secret : Junior ne voit ni réservation ni surprise
   await A.page.goto(eventUrl);
@@ -197,6 +213,26 @@ try {
   await A.page.getByRole("tab", { name: /Offrir/ }).click();
   await A.page.getByRole("heading", { name: /Pour Léa/ }).waitFor();
   await shot(A, "13-junior-offre-a-lea");
+  // Cas réel : Paul lance un cadeau commun pour Léo et met 100 €, mais c'est
+  // Junior (qui tient la liste de Léo) qui l'achète. Paul voit qu'il lui doit 100 €.
+  await C.page.getByRole("tab", { name: /Léo/ }).click();
+  const draisC = C.page.locator("article", { hasText: "Une draisienne" });
+  await draisC.getByRole("button", { name: "À plusieurs" }).click();
+  const gd = C.page.locator("dialog[open]");
+  await gd.getByLabel(/Prix réel/).fill("150");
+  await gd.getByLabel("Ta part").fill("100");
+  await gd.getByRole("button", { name: "Lancer le cadeau commun" }).click();
+  await draisC.getByText("C’est toi qui achètes.").waitFor();
+  await A.page.locator("#panel").getByRole("tab", { name: /Léo/ }).click();
+  const draisA = A.page.locator("article", { hasText: "Une draisienne" });
+  await draisA.getByText("Paul achète le cadeau.").waitFor();
+  await draisA.getByRole("button", { name: "C’est moi qui l’achète" }).click();
+  await draisA.getByText("C’est toi qui achètes.").waitFor();
+  await draisA.getByText(/Les autres te remboursent 100/).waitFor();
+  await shot(A, "13b-junior-achete-pour-leo");
+  await draisC.getByText("Junior achète le cadeau.").waitFor();
+  await draisC.getByText(/Tu lui rembourseras 100/).waitFor();
+  log("Junior achète le cadeau commun de Léo OK");
   await A.page.goto(BASE + "/");
   await A.page.getByRole("heading", { name: "Mes Noëls" }).waitFor();
   await shot(A, "14-dashboard");

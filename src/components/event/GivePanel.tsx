@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { AlertTriangle, ArrowUpRight, Check, Gift, Heart, Pencil, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Check, Gift, Heart, Pencil, ShoppingBag, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { api } from "@convex/_generated/api";
@@ -338,6 +338,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
   const claim = item.claim;
   const setPurchased = useMutation(api.claims.setPurchased);
   const leave = useMutation(api.claims.leave);
+  const becomeBuyer = useMutation(api.claims.becomeBuyer);
   const toast = useToast();
 
   if (!claim) {
@@ -405,6 +406,16 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
   const price = claim.price ?? 0;
   const pct = price > 0 ? Math.min(100, (claim.collected / price) * 100) : 0;
   const mine = claim.shares.find((s) => s.isMe);
+  const owedToMe = claim.isBuyer ? claim.shares.filter((s) => !s.isBuyer && !s.settled).reduce((t, s) => t + s.amount, 0) : 0;
+  const someoneSettled = claim.shares.some((s) => !s.isBuyer && s.settled);
+  const takeOver = async () => {
+    try {
+      await becomeBuyer({ claimId: claim._id });
+      toast("C’est noté : c’est toi qui achètes, les autres sont prévenus");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  };
 
   return (
     <div className="rounded-2xl bg-paper p-4">
@@ -427,6 +438,28 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
           </li>
         ))}
       </ul>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-snow px-3 py-2 text-sm" data-testid="buyer-line">
+        <p className="flex items-center gap-2">
+          <ShoppingBag size={16} className="shrink-0 text-gold" aria-hidden />
+          {claim.isBuyer ? (
+            <span>
+              <strong>C’est toi qui achètes.</strong>{" "}
+              {owedToMe > 0 ? <>Les autres te remboursent {money(owedToMe)}.</> : <>Les autres te rembourseront leur part.</>}
+            </span>
+          ) : (
+            <span>
+              <strong>{claim.buyer.name} achète le cadeau.</strong>{" "}
+              {mine && !mine.settled && <>Tu lui rembourseras {money(mine.amount)}.</>}
+              {mine?.settled && <>Ta part est remboursée.</>}
+            </span>
+          )}
+        </p>
+        {!claim.isBuyer && !claim.purchased && !someoneSettled && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={takeOver}>
+            C’est moi qui l’achète
+          </button>
+        )}
+      </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         {claim.remaining > 0 ? <span className="text-sm text-red-2">Reste {money(claim.remaining)}</span> : <span className="flex items-center gap-1 text-sm text-moss"><Check size={15} aria-hidden /> Financé</span>}
         <div className="flex flex-wrap items-center gap-2">
@@ -441,11 +474,18 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
               </button>
             </>
           ) : (
-            claim.remaining > 0 && (
-              <button type="button" className={`btn ${priority ? "btn-primary" : "btn-ink btn-sm"}`} onClick={() => onGive("join")}>
-                Participer
-              </button>
-            )
+            <>
+              {claim.remaining > 0 && (
+                <button type="button" className={`btn ${priority ? "btn-primary" : "btn-ink btn-sm"}`} onClick={() => onGive("join")}>
+                  Participer
+                </button>
+              )}
+              {claim.isBuyer && (
+                <button type="button" className="btn btn-sm text-ink/60 hover:text-red" onClick={leaveIt}>
+                  Me retirer
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
