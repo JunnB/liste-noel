@@ -111,6 +111,7 @@ try {
 
   // Style scrapbooking : écriture à la main, photos penchées, scotch, dessins,
   // et rien qui déborde de la feuille.
+  await p2.waitForFunction(() => document.querySelectorAll(".collage-tile img[data-cut]").length >= 2, null, { timeout: 20000 }).catch(() => {});
   const look = await p2.evaluate(async () => {
     await document.fonts.ready;
     const sheet = document.querySelector(".collage-sheet").getBoundingClientRect();
@@ -126,6 +127,9 @@ try {
       tilted: tilts.filter((t) => t !== "none" && !t.startsWith("matrix(1, 0, 0, 1")).length,
       tiles: tilts.length,
       tapes: document.querySelectorAll(".collage-tape").length,
+      cut: document.querySelectorAll(".collage-tile img[data-cut]").length,
+      raw: document.querySelectorAll(".collage-tile img.collage-raw").length,
+      sizes: [...document.querySelectorAll(".collage-glued")].map((g) => Math.round(g.getBoundingClientRect().width)).join(","),
       stickers: document.querySelectorAll(".collage-sticker").length,
       doodles: document.querySelectorAll(".collage-doodle").length,
       outside,
@@ -135,6 +139,7 @@ try {
   if (!look.handFont) throw new Error("police manuscrite non chargée");
   if (look.tilted !== look.tiles) throw new Error("photos pas penchées");
   if (look.tapes === 0 || look.doodles === 0) throw new Error("ni scotch ni dessins");
+  if (look.cut < 2) throw new Error(`jouets pas détourés (${look.cut})`);
   if (look.outside) throw new Error(`${look.outside} photo(s) débordent de la feuille`);
   console.log(errors.length ? `ERREURS:\n${errors.join("\n")}` : "OK, aucune erreur");
 } catch (e) {
