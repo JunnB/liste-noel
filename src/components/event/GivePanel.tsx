@@ -123,6 +123,14 @@ function TheirListView({ eventId, person }: { eventId: Id<"events">; person: Per
   if (data === null) return <p className="mt-8 text-muted">Cette liste n’est pas disponible.</p>;
 
   const free = data.items.filter((i) => !i.claim).length;
+  // Cadeaux communs lancés mais pas encore financés. Tant que la personne n'a aucun
+  // cadeau bouclé, ce sont eux qu'il faut compléter avant d'en lancer d'autres.
+  const isPartial = (i: Item) => i.claim?.mode === "group" && i.claim.remaining > 0;
+  const partial = data.items.filter(isPartial);
+  const done = data.items.filter((i) => i.claim && (i.claim.mode === "solo" || i.claim.remaining <= 0)).length;
+  const urgent = partial.length > 0 && done === 0;
+  const missing = partial.reduce((sum, i) => sum + (i.claim?.remaining ?? 0), 0);
+  const items = partial.length ? [...partial, ...data.items.filter((i) => !isPartial(i))] : data.items;
 
   return (
     <div className="mt-8">
@@ -144,6 +152,20 @@ function TheirListView({ eventId, person }: { eventId: Id<"events">; person: Per
         </button>
       </div>
 
+      {urgent && (
+        <div className="mt-6 flex items-start gap-3 rounded-[22px] bg-red p-5 text-snow" role="status">
+          <Users size={22} className="mt-0.5 shrink-0" aria-hidden />
+          <div>
+            <p className="font-semibold">
+              À compléter en priorité : {partial.length > 1 ? `${partial.length} cadeaux communs` : "un cadeau commun"} déjà lancé{partial.length > 1 ? "s" : ""}, il manque {money(missing)}.
+            </p>
+            <p className="mt-1 text-sm text-snow/85">
+              {person.name} n’a encore aucun cadeau bouclé. Participe à {partial.length > 1 ? "ceux-là" : "celui-là"} plutôt que d’en lancer un autre.
+            </p>
+          </div>
+        </div>
+      )}
+
       {data.items.length === 0 ? (
         <div className="mt-8 rounded-[28px] border-2 border-dashed border-[var(--line-strong)] p-10 text-center text-muted">
           <Gift className="mx-auto mb-4 text-ink/30" size={32} aria-hidden />
@@ -152,10 +174,11 @@ function TheirListView({ eventId, person }: { eventId: Id<"events">; person: Per
       ) : (
         <ul className="mt-8 grid gap-4 lg:grid-cols-2">
           <AnimatePresence initial={false}>
-            {data.items.map((item) => (
+            {items.map((item) => (
               <motion.li key={item._id} layout initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ type: "spring", stiffness: 300, damping: 30 }}>
                 <WishCard
                   item={item}
+                  priority={isPartial(item) ? (urgent ? "urgent" : "soft") : null}
                   onGive={(mode) => setGiving({ item, mode })}
                   onEdit={() => setEditing(item)}
                   onDelete={async () => {
@@ -218,11 +241,14 @@ function TheirListView({ eventId, person }: { eventId: Id<"events">; person: Per
 
 function WishCard({
   item,
+  priority,
   onGive,
   onEdit,
   onDelete,
 }: {
   item: Item;
+  /** Cadeau commun pas encore financé : « urgent » quand la personne n'a encore rien de bouclé. */
+  priority: "urgent" | "soft" | null;
   onGive: (mode: "solo" | "group" | "join") => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -231,12 +257,21 @@ function WishCard({
   const takenByOther = claim && !claim.iParticipate && (claim.mode === "solo" || claim.remaining <= 0);
 
   return (
-    <article className={`card relative flex h-full flex-col overflow-hidden p-6 transition-opacity ${takenByOther ? "opacity-70" : ""}`}>
+    <article
+      className={`card relative flex h-full flex-col overflow-hidden p-6 transition-opacity ${takenByOther ? "opacity-70" : ""} ${
+        priority === "urgent" ? "shadow-[0_0_0_3px_var(--color-red)]" : priority === "soft" ? "shadow-[0_0_0_2px_var(--color-gold)]" : ""
+      }`}
+    >
       {claim && <Ribbon done={claim.mode === "solo" || claim.remaining <= 0} />}
       <div className="flex items-start gap-4 pr-8">
         {item.image && <WishThumb src={item.image} size={76} />}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
+            {priority && item.claim && (
+              <span className={`chip ${priority === "urgent" ? "bg-red text-snow" : "bg-gold-soft text-ink"}`}>
+                <Users size={11} aria-hidden /> {priority === "urgent" ? "En priorité" : "À compléter"} · reste {money(item.claim.remaining)}
+              </span>
+            )}
             {item.favorite && (
               <span className="chip bg-red-soft text-red-2">
                 <Heart size={11} className="fill-red-2" aria-hidden /> Coup de cœur
@@ -270,7 +305,7 @@ function WishCard({
       )}
 
       <div className="mt-auto pt-5">
-        <ClaimArea item={item} onGive={onGive} />
+        <ClaimArea item={item} onGive={onGive} priority={priority !== null} />
         {item.canEdit && (
           <div className="mt-3 flex gap-1 border-t border-[var(--line)] pt-3">
             <button type="button" className="btn btn-sm text-ink/60 hover:text-ink" onClick={onEdit}>
@@ -299,7 +334,7 @@ function Ribbon({ done }: { done: boolean }) {
   );
 }
 
-function ClaimArea({ item, onGive }: { item: Item; onGive: (mode: "solo" | "group" | "join") => void }) {
+function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mode: "solo" | "group" | "join") => void; priority?: boolean }) {
   const claim = item.claim;
   const setPurchased = useMutation(api.claims.setPurchased);
   const leave = useMutation(api.claims.leave);
@@ -407,7 +442,7 @@ function ClaimArea({ item, onGive }: { item: Item; onGive: (mode: "solo" | "grou
             </>
           ) : (
             claim.remaining > 0 && (
-              <button type="button" className="btn btn-ink btn-sm" onClick={() => onGive("join")}>
+              <button type="button" className={`btn ${priority ? "btn-primary" : "btn-ink btn-sm"}`} onClick={() => onGive("join")}>
                 Participer
               </button>
             )

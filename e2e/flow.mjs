@@ -118,11 +118,6 @@ try {
   await B.page.getByRole("button", { name: "Ma liste", exact: true }).waitFor();
   await B.page.getByRole("heading", { name: /Pour Junior/ }).waitFor();
   await shot(B, "09-offrir-mobile");
-  // solo sur le vinyle
-  const vinyl = B.page.locator("article", { hasText: "Un vinyle de Barbara" });
-  await vinyl.getByRole("button", { name: "Je l’offre" }).click();
-  await B.page.locator("dialog[open]").getByRole("button", { name: "C’est moi qui l’offre" }).click();
-  await vinyl.getByText("Tu l’offres").waitFor();
   // cadeau commun sur le Lego
   const lego = B.page.locator("article", { hasText: "Le Lego Titanic" });
   await lego.getByRole("button", { name: "À plusieurs" }).click();
@@ -132,6 +127,18 @@ try {
   await shot(B, "10-cagnotte-sheet-mobile");
   await g.getByRole("button", { name: "Lancer le cadeau commun" }).click();
   await lego.getByText("Cadeau commun").waitFor();
+  // Junior n'a encore rien de bouclé : le cadeau commun passe en priorité.
+  await B.page.getByText(/À compléter en priorité/).waitFor();
+  await lego.getByText(/En priorité · reste/).waitFor();
+  await shot(B, "10b-priorite-mobile");
+  // solo sur le vinyle
+  const vinyl = B.page.locator("article", { hasText: "Un vinyle de Barbara" });
+  await vinyl.getByRole("button", { name: "Je l’offre" }).click();
+  await B.page.locator("dialog[open]").getByRole("button", { name: "C’est moi qui l’offre" }).click();
+  await vinyl.getByText("Tu l’offres").waitFor();
+  // Un cadeau bouclé : plus d'alerte, mais le commun reste signalé à compléter.
+  await B.page.getByText(/À compléter en priorité/).waitFor({ state: "detached" });
+  await lego.getByText(/À compléter · reste/).waitFor();
   // la liste de l'enfant de Junior
   await B.page.getByRole("tab", { name: /Léo/ }).click();
   const camion = B.page.locator("article", { hasText: "Un camion de pompiers" });
