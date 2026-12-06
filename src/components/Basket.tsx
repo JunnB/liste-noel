@@ -199,9 +199,9 @@ function EventBasket({
   const mine = g.rows.filter((r) => r.isBuyer);
   const bought = mine.filter((r) => r.purchased).length;
   const budget = g.rows.reduce((t, r) => t + r.myAmount, 0);
-  const open = (xs: { amount: number; settled: boolean }[]) => xs.filter((x) => !x.settled).reduce((t, x) => t + x.amount, 0);
-  const owedToMe = open(g.owedToMe);
-  const iOwe = open(g.iOwe);
+  const balances = balancesOf(g);
+  const owedToMe = balances.reduce((t, b) => t + Math.max(0, b.net), 0);
+  const iOwe = balances.reduce((t, b) => t + Math.max(0, -b.net), 0);
   const hasGroup = g.rows.some((r) => r.mode === "group");
 
   return (
@@ -230,8 +230,8 @@ function EventBasket({
       <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[24px] bg-[var(--line)] sm:grid-cols-4">
         <Stat label="Ma dépense" hint="ma part, tous cadeaux" value={money(budget)} />
         <Stat label="Achetés" hint="parmi ceux que j’achète" value={mine.length ? `${bought}/${mine.length}` : "—"} />
-        <Stat label="On me doit" hint="à me rembourser" value={money(owedToMe)} tone={owedToMe > 0 ? "moss" : undefined} />
-        <Stat label="Je dois" hint="à rembourser" value={money(iOwe)} tone={iOwe > 0 ? "red" : undefined} />
+        <Stat label="On me doit" hint="solde net, après compensation" value={money(owedToMe)} tone={owedToMe > 0 ? "moss" : undefined} />
+        <Stat label="Je dois" hint="solde net, après compensation" value={money(iOwe)} tone={iOwe > 0 ? "red" : undefined} />
       </dl>
 
       <div className={`mt-12 grid gap-14 ${hasGroup ? "lg:grid-cols-[1.4fr_1fr]" : ""}`}>
@@ -296,21 +296,10 @@ function EventBasket({
               Les comptes
             </h3>
             <p className="mt-2 text-sm text-muted">
-              Pour les cadeaux à plusieurs de ce Noël : l’acheteur avance, chacun lui rembourse sa part. Marque chaque remboursement une fois
-              l’argent passé.
+              Ce qui reste à régler avec chacun, une fois tout compensé : si tu dois 50 € à quelqu’un qui t’en doit 50, vous êtes quittes. Le
+              détail par cadeau est dessous.
             </p>
-            <Debts
-              title="On me doit"
-              empty="Personne ne te doit rien pour ce Noël."
-              rows={g.owedToMe.map((d) => ({ ...d, who: d.from, verb: "Reçu", todo: "Marquer reçu" }))}
-              onToggle={onSettled}
-            />
-            <Debts
-              title="Je dois"
-              empty="Tu ne dois rien à personne pour ce Noël."
-              rows={g.iOwe.map((d) => ({ ...d, who: d.to, verb: "Payé", todo: "Marquer payé" }))}
-              onToggle={onSettled}
-            />
+            <Balances balances={balances} onToggle={onSettled} />
           </section>
         )}
       </div>
@@ -330,53 +319,109 @@ function Stat({ label, hint, value, tone }: { label: string; hint?: string; valu
   );
 }
 
-function Debts({
-  title,
-  empty,
-  rows,
-  onToggle,
-}: {
-  title: string;
-  empty: string;
-  rows: { shareId: Id<"shares">; who: { name: string; hue: number }; amount: number; wishTitle: string; settled: boolean; verb: string; todo: string }[];
-  onToggle: (id: Id<"shares">, settled: boolean) => void;
-}) {
-  const open = rows.filter((r) => !r.settled);
+type Line = { shareId: Id<"shares">; amount: number; wishTitle: string; settled: boolean; toMe: boolean };
+type Balance = { who: { _id: Id<"users">; name: string; hue: number }; net: number; open: number; lines: Line[] };
+
+/** Regroupe les dettes par personne et calcule le solde net. */
+function balancesOf(g: Group): Balance[] {
+  const map = new Map<Id<"users">, Balance>();
+  const add = (who: Balance["who"], line: Line) => {
+    const b = map.get(who._id) ?? { who, net: 0, open: 0, lines: [] };
+    b.lines.push(line);
+    if (!line.settled) {
+      b.net += line.toMe ? line.amount : -line.amount;
+      b.open++;
+    }
+    map.set(who._id, b);
+  };
+  for (const d of g.owedToMe) add(d.from, { shareId: d.shareId, amount: d.amount, wishTitle: d.wishTitle, settled: d.settled, toMe: true });
+  for (const d of g.iOwe) add(d.to, { shareId: d.shareId, amount: d.amount, wishTitle: d.wishTitle, settled: d.settled, toMe: false });
+  const list = [...map.values()].map((b) => ({ ...b, net: Math.round(b.net * 100) / 100 }));
+  // D'abord ce qui reste à régler, du plus gros au plus petit.
+  return list.sort((a, b) => Number(b.open > 0) - Number(a.open > 0) || Math.abs(b.net) - Math.abs(a.net) || a.who.name.localeCompare(b.who.name));
+}
+
+function Balances({ balances, onToggle }: { balances: Balance[]; onToggle: (id: Id<"shares">, settled: boolean) => void }) {
+  if (balances.length === 0) {
+    return <p className="mt-6 rounded-2xl border border-dashed border-[var(--line-strong)] p-4 text-sm text-muted">Aucun compte à faire pour ce Noël.</p>;
+  }
   return (
-    <div className="mt-6">
-      <h3 className="eyebrow mb-3 flex justify-between text-muted">
-        {title} <span>{plural(open.length, "en attente", "en attente")}</span>
-      </h3>
-      {rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-[var(--line-strong)] p-4 text-sm text-muted">{empty}</p>
-      ) : (
-        <ul className="card divide-y divide-[var(--line)]">
-          {rows.map((r) => (
-            <li key={r.shareId} className={`flex items-center gap-3 p-4 ${r.settled ? "opacity-60" : ""}`}>
-              <Avatar person={r.who} size={32} />
+    <ul className="mt-6 space-y-3" aria-label="Soldes par personne">
+      {balances.map((b) => (
+        <BalanceCard key={b.who._id} balance={b} onToggle={onToggle} />
+      ))}
+    </ul>
+  );
+}
+
+function BalanceCard({ balance: b, onToggle }: { balance: Balance; onToggle: (id: Id<"shares">, settled: boolean) => void }) {
+  const [showDetail, setShowDetail] = useState(false);
+  const pending = b.lines.filter((l) => !l.settled);
+  const done = pending.length === 0;
+  const settleAll = () => {
+    for (const l of pending) onToggle(l.shareId, true);
+  };
+  return (
+    <li className={`card p-4 ${done ? "opacity-70" : ""}`} data-testid="balance">
+      <div className="flex flex-wrap items-center gap-3">
+        <Avatar person={b.who} size={36} />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{b.who.name}</p>
+          <p className="text-sm">
+            {done ? (
+              <span className="text-moss">Tout est réglé</span>
+            ) : b.net > 0 ? (
+              <span className="text-moss">
+                te doit <strong className="tabular font-mono">{money(b.net)}</strong>
+              </span>
+            ) : b.net < 0 ? (
+              <span className="text-red">
+                tu lui dois <strong className="tabular font-mono">{money(-b.net)}</strong>
+              </span>
+            ) : (
+              <span className="text-muted">Vous êtes quittes, les sommes s’annulent</span>
+            )}
+          </p>
+        </div>
+        {!done && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={settleAll}>
+            {b.net > 0 ? "Marquer reçu" : b.net < 0 ? "Marquer payé" : "Marquer réglé"}
+          </button>
+        )}
+      </div>
+      <button type="button" className="mt-2 text-xs text-muted underline-offset-2 hover:underline" aria-expanded={showDetail} onClick={() => setShowDetail((v) => !v)}>
+        {showDetail ? "Masquer le détail" : `Détail (${plural(b.lines.length, "cadeau", "cadeaux")})`}
+      </button>
+      {showDetail && (
+        <ul className="mt-2 divide-y divide-[var(--line)] border-t border-[var(--line)]">
+          {b.lines.map((l) => (
+            <li key={l.shareId} className={`flex items-center gap-3 py-2 text-sm ${l.settled ? "opacity-60" : ""}`}>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{r.who.name}</p>
-                <p className="truncate text-xs text-muted">{r.wishTitle}</p>
+                <p className="truncate">{l.wishTitle}</p>
+                <p className="text-xs text-muted">{l.toMe ? `${b.who.name} te doit sa part` : `Tu dois ta part à ${b.who.name}`}</p>
               </div>
-              <span className={`tabular font-mono text-sm ${r.settled ? "line-through" : ""}`}>{money(r.amount)}</span>
+              <span className={`tabular font-mono ${l.settled ? "line-through" : l.toMe ? "text-moss" : "text-red"}`}>
+                {l.toMe ? "+" : "−"}
+                {money(l.amount)}
+              </span>
               <button
                 type="button"
-                onClick={() => onToggle(r.shareId, !r.settled)}
-                aria-pressed={r.settled}
-                className={`btn btn-sm ${r.settled ? "bg-moss text-snow" : "btn-ghost"}`}
+                onClick={() => onToggle(l.shareId, !l.settled)}
+                aria-pressed={l.settled}
+                className={`btn btn-sm ${l.settled ? "bg-moss text-snow" : "btn-ghost"}`}
               >
-                {r.settled ? (
+                {l.settled ? (
                   <>
-                    <Check size={14} aria-hidden /> {r.verb}
+                    <Check size={14} aria-hidden /> Réglé
                   </>
                 ) : (
-                  r.todo
+                  "Marquer réglé"
                 )}
               </button>
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </li>
   );
 }
