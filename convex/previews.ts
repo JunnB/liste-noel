@@ -203,10 +203,6 @@ export const savePreview = internalMutation({
     if (!wish || wish.url !== url) return;
     // Photo choisie à la main entre-temps : seul le nom peut encore changer.
     if (wish.manualImage) image = wish.image;
-    // Pas de prix sur la page (site qui bloque) : Claude le cherche sur le web, une fois.
-    if (price === undefined && wish.price === undefined && !wish.aiPriceTried && process.env.ANTHROPIC_API_KEY) {
-      await ctx.scheduler.runAfter(0, internal.aiPrice.findForWish, { wishId });
-    }
     await ctx.db.patch("wishes", wishId, {
       image,
       previewOf: url,

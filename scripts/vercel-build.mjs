@@ -1,6 +1,6 @@
 // Build Vercel : déploie les fonctions Convex puis construit Next.js avec
 // l'URL du déploiement Convex correspondant (production ou preview).
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 
 if (!process.env.CONVEX_DEPLOY_KEY) {
   console.error(
@@ -42,13 +42,15 @@ try {
   console.warn("Aperçus : rattrapage non lancé.");
 }
 
-// Prix des envies ajoutées par lien : PRICE_SCAN=dry fait le bilan sans rien
-// écrire (visible dans les logs du build), PRICE_SCAN=apply remplit les prix
-// vides. Sans gravité si ça échoue.
+// Prix des envies ajoutées par lien : PRICE_SCAN=dry liste les envies sans prix
+// (avec leur lien) sans rien écrire, PRICE_SCAN=apply remplit les prix vides.
+// PRICE_SET (JSON [{ title, price }]) donne les prix relevés à la main pour
+// les sites qui bloquent. Sans gravité si ça échoue.
 if (process.env.PRICE_SCAN === "dry" || process.env.PRICE_SCAN === "apply") {
   try {
     const apply = process.env.PRICE_SCAN === "apply";
-    execSync(`npx convex run priceScan:scan '${JSON.stringify({ apply })}'`, { stdio: "inherit" });
+    const prices = process.env.PRICE_SET ? JSON.parse(process.env.PRICE_SET) : [];
+    execFileSync("npx", ["convex", "run", "priceScan:scan", JSON.stringify({ apply, prices })], { stdio: "inherit" });
   } catch {
     console.warn("Prix : rattrapage non lancé.");
   }
