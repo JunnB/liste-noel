@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { AlertTriangle, ArrowUpRight, Check, Gift, Heart, Pencil, ShoppingBag, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { domainOf, errorMessage, money, parseAmount } from "@/lib/format";
@@ -17,6 +17,9 @@ import { WishForm } from "./WishForm";
 
 type EventData = NonNullable<FunctionReturnType<typeof api.events.get>>;
 type Person = EventData["people"][number];
+
+/** Ceux qui peuvent acheter un cadeau commun pour la personne affichée (pas elle, pas les enfants). */
+const BuyersContext = createContext<Person[]>([]);
 type TheirList = NonNullable<FunctionReturnType<typeof api.wishes.theirList>>;
 type Item = TheirList["items"][number];
 
@@ -96,7 +99,9 @@ export function GivePanel({
       </div>
       <AnimatePresence mode="wait">
         <motion.div key={current._id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8, pointerEvents: "none", transition: { duration: 0.15 } }} transition={{ duration: 0.3 }}>
-          <TheirListView eventId={event._id} person={current} />
+          <BuyersContext.Provider value={event.people.filter((p) => !p.isChild && p._id !== current._id)}>
+            <TheirListView eventId={event._id} person={current} />
+          </BuyersContext.Provider>
         </motion.div>
       </AnimatePresence>
     </section>
@@ -347,6 +352,8 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
   const setPurchased = useMutation(api.claims.setPurchased);
   const leave = useMutation(api.claims.leave);
   const becomeBuyer = useMutation(api.claims.becomeBuyer);
+  const buyers = useContext(BuyersContext);
+  const [choosing, setChoosing] = useState(false);
   const toast = useToast();
 
   if (!claim) {
@@ -384,6 +391,34 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
     </label>
   );
 
+  const chooseBuyer = async (buyerId: Id<"users">) => {
+    try {
+      await becomeBuyer({ claimId: claim._id, buyerId });
+      const who = buyers.find((p) => p._id === buyerId);
+      toast(who?.isMe ? "C’est noté : c’est toi qui achètes" : `C’est noté : ${who?.name ?? "il"} achète, les autres sont prévenus`);
+      setChoosing(false);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  };
+  const picker = (help: string) =>
+    choosing && (
+      <div className="w-full border-t border-[var(--line)] pt-2">
+        <p className="text-xs text-muted">{help}</p>
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label="Choisir qui achète">
+          {buyers
+            .filter((p) => p._id !== claim.buyer._id)
+            .map((p) => (
+              <li key={p._id}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => chooseBuyer(p._id)}>
+                  <Avatar person={p} size={20} /> {p.isMe ? "Moi" : p.name}
+                </button>
+              </li>
+            ))}
+        </ul>
+      </div>
+    );
+
   if (claim.mode === "solo") {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-paper p-3 pl-4">
@@ -402,11 +437,17 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
         {claim.isBuyer && (
           <div className="flex items-center gap-3">
             {purchasedToggle}
+            {!claim.purchased && (
+              <button type="button" className="btn btn-sm text-ink/60 hover:text-ink" aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}>
+                Quelqu’un d’autre l’achète
+              </button>
+            )}
             <button type="button" className="btn btn-sm text-ink/60 hover:text-red" onClick={leaveIt}>
               Me retirer
             </button>
           </div>
         )}
+        {claim.isBuyer && picker("Tu paies tout, mais qui va l’acheter ? Tu lui devras le prix du cadeau.")}
       </div>
     );
   }
@@ -425,6 +466,8 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
       toast(errorMessage(e), "error");
     }
   };
+  // Dans le cadeau (acheteur ou une part) : on peut dire qui achète vraiment.
+  const canChoose = (claim.isBuyer || !!mine) && (!claim.purchased || claim.isBuyer) && !someoneSettled;
 
   return (
     <div className="rounded-2xl bg-paper p-4">
@@ -463,11 +506,19 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
             </span>
           )}
         </p>
-        {!claim.isBuyer && !claim.purchased && !someoneSettled && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={takeOver}>
-            C’est moi qui l’achète
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-1">
+          {!claim.isBuyer && !claim.purchased && !someoneSettled && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={takeOver}>
+              C’est moi qui l’achète
+            </button>
+          )}
+          {canChoose && (
+            <button type="button" className="btn btn-sm text-ink/60 hover:text-ink" aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}>
+              {claim.isBuyer ? "C’est quelqu’un d’autre" : "Changer"}
+            </button>
+          )}
+        </div>
+        {picker("Qui achète ou récupère l’argent ? C’est à cette personne que les autres rembourseront.")}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         {open ? <span className="text-sm text-muted">Chacun met ce qu’il veut</span> : claim.remaining > 0 ? <span className="text-sm text-red-2">Reste {money(claim.remaining)}</span> : <span className="flex items-center gap-1 text-sm text-moss"><Check size={15} aria-hidden /> Financé</span>}

@@ -11,6 +11,7 @@ import {
   fail,
   getPublicUser,
   giveLink,
+  membership,
   nameOf,
   notify,
   requireMember,
@@ -246,32 +247,57 @@ export const leave = mutation({
 });
 
 /** « C'est moi qui l'achète » : un participant reprend l'achat d'un cadeau commun. */
+/**
+ * Changer qui achète un cadeau commun : soi-même (« C'est moi qui l'achète »),
+ * ou quelqu'un d'autre du Noël (celui qui a vraiment acheté, ou qui collecte
+ * la cagnotte). C'est à lui que les autres remboursent leur part.
+ */
 export const becomeBuyer = mutation({
-  args: { claimId: v.id("claims") },
-  handler: async (ctx, { claimId }) => {
+  args: { claimId: v.id("claims"), buyerId: v.optional(v.id("users")) },
+  handler: async (ctx, { claimId, buyerId }) => {
     const { claim, userId } = await loadClaim(ctx, claimId);
-    if (claim.mode !== "group") fail("Ce cadeau est offert par une seule personne.");
-    if (claim.buyerId === userId) return;
-    if (claim.purchased) fail("Le cadeau est déjà acheté : vois avec l'acheteur.");
+    const target = buyerId ?? userId;
+    if (claim.buyerId === target) return;
     const wish = await ctx.db.get("wishes", claim.wishId);
-    if (!wish || wish.ownerId === userId) fail("Pas de triche !");
+    if (!wish || wish.ownerId === target) fail("Pas de triche !");
+    if (!(await membership(ctx, claim.eventId, target))) fail("Cette personne ne fait pas partie de ce Noël.");
+    if (claim.mode === "solo") {
+      // Je paie tout, mais quelqu'un d'autre l'achète : je lui devrai le prix.
+      if (claim.buyerId !== userId) fail("C'est à celui qui offre de choisir qui l'achète.");
+      const price = claim.price ?? wish.price;
+      if (!price || price <= 0) fail("Indique d'abord le prix : c'est ce que tu lui devras.");
+      await ctx.db.patch("claims", claimId, { mode: "group", buyerId: target, price });
+      await ctx.db.insert("shares", { claimId, wishId: wish._id, eventId: claim.eventId, userId, amount: price, settled: false });
+      await notify(ctx, [target], {
+        actor: userId, eventId: claim.eventId, kind: "buyer_changed",
+        text: `${await nameOf(ctx, userId)} t’a désigné·e pour acheter « ${wish.title} ». ${await nameOf(ctx, userId)} paie tout et te remboursera ${euros(price)}.`,
+        link: giveLink(claim.eventId, wish.ownerId),
+      });
+      return;
+    }
     const shares = await sharesOf(ctx, claimId);
-    // Pas besoin d'avoir mis une part : on peut acheter un cadeau que les autres ont financé.
-    if (shares.some((s) => s.userId !== claim.buyerId && s.settled)) {
+    // Désigner quelqu'un d'autre : réservé à ceux qui sont dans le cadeau.
+    if (target !== userId && claim.buyerId !== userId && !shares.some((s) => s.userId === userId)) {
+      fail("Seuls ceux qui participent peuvent changer l'acheteur.");
+    }
+    // Déjà coché « acheté » : seul l'acheteur actuel peut corriger.
+    if (claim.purchased && claim.buyerId !== userId) fail("Le cadeau est déjà acheté : vois avec l'acheteur.");
+    if (shares.some((s) => s.userId !== claim.buyerId && s.userId !== target && s.settled)) {
       fail("Quelqu'un a déjà remboursé l'acheteur : vois avec lui avant de changer.");
     }
     const previous = claim.buyerId;
-    await ctx.db.patch("claims", claimId, { buyerId: userId });
-    for (const s of shares) await ctx.db.patch("shares", s._id, { settled: s.userId === userId });
-    const who = await nameOf(ctx, userId);
+    await ctx.db.patch("claims", claimId, { buyerId: target });
+    for (const s of shares) await ctx.db.patch("shares", s._id, { settled: s.userId === target });
+    const who = await nameOf(ctx, target);
+    const by = target === userId ? "" : ` (changé par ${await nameOf(ctx, userId)})`;
     await notify(
       ctx,
-      [...new Set([previous, ...shares.map((s) => s.userId)])].filter((id) => id !== userId),
+      [...new Set([previous, target, ...shares.map((s) => s.userId)])].filter((id) => id !== userId),
       {
         actor: userId,
         eventId: claim.eventId,
         kind: "buyer_changed",
-        text: `${who} achète « ${wish.title} » à la place de ${await nameOf(ctx, previous)} : c’est à ${who} que tu rembourseras ta part.`,
+        text: `${who} achète « ${wish.title} » à la place de ${await nameOf(ctx, previous)}${by} : c’est à ${who} que tu rembourseras ta part.`,
         link: giveLink(claim.eventId, wish.ownerId),
       },
     );
