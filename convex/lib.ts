@@ -130,11 +130,12 @@ export async function canManageList(ctx: Ctx, userId: Id<"users">, ownerId: Id<"
 export async function notify(
   ctx: MutationCtx,
   userIds: Iterable<Id<"users">>,
-  n: { actor?: Id<"users">; eventId?: Id<"events">; kind: string; text: string; link?: string },
+  n: { actor?: Id<"users">; hideFrom?: Id<"users">; eventId?: Id<"events">; kind: string; text: string; link?: string },
 ) {
   const seen = new Set<Id<"users">>();
   for (const userId of userIds) {
-    if (seen.has(userId) || userId === n.actor) continue;
+    // hideFrom : le destinataire du cadeau, qui ne doit rien en savoir (même s'il l'a acheté lui-même).
+    if (seen.has(userId) || userId === n.actor || userId === n.hideFrom) continue;
     seen.add(userId);
     const user = await ctx.db.get("users", userId);
     if (!user || user.managedBy) continue;

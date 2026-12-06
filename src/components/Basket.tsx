@@ -320,22 +320,25 @@ function Stat({ label, hint, value, tone }: { label: string; hint?: string; valu
 }
 
 type Line = { shareId: Id<"shares">; amount: number; wishTitle: string; settled: boolean; toMe: boolean };
-type Balance = { who: { _id: Id<"users">; name: string; hue: number }; net: number; open: number; lines: Line[] };
+// forRecipient : ma part pour le cadeau de la personne elle-même. Elle ne voit
+// pas cette dette, donc on ne la compense pas avec le reste.
+type Balance = { key: string; who: { _id: Id<"users">; name: string; hue: number }; forRecipient: boolean; net: number; open: number; lines: Line[] };
 
 /** Regroupe les dettes par personne et calcule le solde net. */
 function balancesOf(g: Group): Balance[] {
-  const map = new Map<Id<"users">, Balance>();
-  const add = (who: Balance["who"], line: Line) => {
-    const b = map.get(who._id) ?? { who, net: 0, open: 0, lines: [] };
+  const map = new Map<string, Balance>();
+  const add = (who: Balance["who"], forRecipient: boolean, line: Line) => {
+    const key = `${who._id}${forRecipient ? ":cadeau" : ""}`;
+    const b = map.get(key) ?? { key, who, forRecipient, net: 0, open: 0, lines: [] };
     b.lines.push(line);
     if (!line.settled) {
       b.net += line.toMe ? line.amount : -line.amount;
       b.open++;
     }
-    map.set(who._id, b);
+    map.set(key, b);
   };
-  for (const d of g.owedToMe) add(d.from, { shareId: d.shareId, amount: d.amount, wishTitle: d.wishTitle, settled: d.settled, toMe: true });
-  for (const d of g.iOwe) add(d.to, { shareId: d.shareId, amount: d.amount, wishTitle: d.wishTitle, settled: d.settled, toMe: false });
+  for (const d of g.owedToMe) add(d.from, false, { shareId: d.shareId, amount: d.amount, wishTitle: d.wishTitle, settled: d.settled, toMe: true });
+  for (const d of g.iOwe) add(d.to, d.forRecipient, { shareId: d.shareId, amount: d.amount, wishTitle: d.wishTitle, settled: d.settled, toMe: false });
   const list = [...map.values()].map((b) => ({ ...b, net: Math.round(b.net * 100) / 100 }));
   // D'abord ce qui reste à régler, du plus gros au plus petit.
   return list.sort((a, b) => Number(b.open > 0) - Number(a.open > 0) || Math.abs(b.net) - Math.abs(a.net) || a.who.name.localeCompare(b.who.name));
@@ -348,7 +351,7 @@ function Balances({ balances, onToggle }: { balances: Balance[]; onToggle: (id: 
   return (
     <ul className="mt-6 space-y-3" aria-label="Soldes par personne">
       {balances.map((b) => (
-        <BalanceCard key={b.who._id} balance={b} onToggle={onToggle} />
+        <BalanceCard key={b.key} balance={b} onToggle={onToggle} />
       ))}
     </ul>
   );
@@ -366,7 +369,10 @@ function BalanceCard({ balance: b, onToggle }: { balance: Balance; onToggle: (id
       <div className="flex flex-wrap items-center gap-3">
         <Avatar person={b.who} size={36} />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">{b.who.name}</p>
+          <p className="font-semibold">
+            {b.who.name}
+            {b.forRecipient && <span className="ml-2 text-xs font-normal text-muted">pour son propre cadeau · {b.who.name} ne voit pas ce détail</span>}
+          </p>
           <p className="text-sm">
             {done ? (
               <span className="text-moss">Tout est réglé</span>

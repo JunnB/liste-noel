@@ -116,7 +116,7 @@ export const startGroup = mutation({
         ctx,
         members.map((m) => m.userId).filter((id) => id !== wish.ownerId),
         {
-          actor: userId,
+          actor: userId, hideFrom: wish?.ownerId,
           eventId: wish.eventId,
           kind: "group_started",
           text:
@@ -160,7 +160,7 @@ export const setShare = mutation({
         settled: userId === claim.buyerId,
       });
       await notify(ctx, [claim.buyerId], {
-        actor: userId,
+        actor: userId, hideFrom: wish?.ownerId,
         eventId: claim.eventId,
         kind: "share_joined",
         text: `${await nameOf(ctx, userId)} participe à « ${wish.title} » pour ${euros(value)}.`,
@@ -170,7 +170,7 @@ export const setShare = mutation({
     const wasFunded = cents(others + (mine?.amount ?? 0)) >= (claim.price ?? 0);
     if (claim.price !== undefined && !wasFunded && cents(others + value) >= claim.price) {
       await notify(ctx, [...(await claimPeople(ctx, claim))], {
-        actor: userId,
+        actor: userId, hideFrom: wish?.ownerId,
         eventId: claim.eventId,
         kind: "group_funded",
         text: `« ${wish.title} » est entièrement financé. ${await nameOf(ctx, claim.buyerId)} peut l’acheter.`,
@@ -205,7 +205,7 @@ export const leave = mutation({
         const who = await nameOf(ctx, userId);
         const link = giveLink(claim.eventId, wish.ownerId);
         await notify(ctx, [next.userId], {
-          actor: userId,
+          actor: userId, hideFrom: wish?.ownerId,
           eventId: claim.eventId,
           kind: "buyer_changed",
           text: `${who} s’est retiré de « ${wish.title} » : c’est toi qui l’achètes maintenant. Les autres te rembourseront leur part.`,
@@ -215,7 +215,7 @@ export const leave = mutation({
           ctx,
           others.slice(1).map((s) => s.userId),
           {
-            actor: userId,
+            actor: userId, hideFrom: wish?.ownerId,
             eventId: claim.eventId,
             kind: "buyer_changed",
             text: `${who} s’est retiré de « ${wish.title} ». ${await nameOf(ctx, next.userId)} l’achète désormais : c’est à lui ou elle que tu rembourseras ta part.`,
@@ -234,7 +234,7 @@ export const leave = mutation({
         const wish = await ctx.db.get("wishes", claim.wishId);
         if (wish) {
           await notify(ctx, [claim.buyerId], {
-            actor: userId,
+            actor: userId, hideFrom: wish?.ownerId,
             eventId: claim.eventId,
             kind: "share_left",
             text: `${await nameOf(ctx, userId)} ne participe plus à « ${wish.title} ». Il manque ${euros(mine.amount)}.`,
@@ -270,7 +270,7 @@ export const becomeBuyer = mutation({
       await ctx.db.patch("claims", claimId, { mode: "group", buyerId: target, price });
       await ctx.db.insert("shares", { claimId, wishId: wish._id, eventId: claim.eventId, userId, amount: price, settled: false });
       await notify(ctx, [target], {
-        actor: userId, eventId: claim.eventId, kind: "buyer_changed",
+        actor: userId, hideFrom: wish?.ownerId, eventId: claim.eventId, kind: "buyer_changed",
         text: `${await nameOf(ctx, userId)} t’a désigné·e pour acheter « ${wish.title} ». ${await nameOf(ctx, userId)} paie tout et te remboursera ${euros(price)}.`,
         link: giveLink(claim.eventId, wish.ownerId),
       });
@@ -295,7 +295,7 @@ export const becomeBuyer = mutation({
       ctx,
       [...new Set([previous, target, ...shares.map((s) => s.userId)])].filter((id) => id !== userId),
       {
-        actor: userId,
+        actor: userId, hideFrom: wish?.ownerId,
         eventId: claim.eventId,
         kind: "buyer_changed",
         text: `${who} achète « ${wish.title} » à la place de ${await nameOf(ctx, previous)}${by} : c’est à ${who} que tu rembourseras ta part.`,
@@ -348,7 +348,7 @@ export const setSettled = mutation({
     const who = await nameOf(ctx, userId);
     if (userId === claim.buyerId) {
       await notify(ctx, [share.userId], {
-        actor: userId,
+        actor: userId, hideFrom: wish?.ownerId,
         eventId: claim.eventId,
         kind: "share_settled",
         text: `${who} a bien reçu tes ${euros(share.amount)} pour « ${title} ». Vous êtes quittes.`,
@@ -356,7 +356,7 @@ export const setSettled = mutation({
       });
     } else {
       await notify(ctx, [claim.buyerId], {
-        actor: userId,
+        actor: userId, hideFrom: wish?.ownerId,
         eventId: claim.eventId,
         kind: "share_settled",
         text: `${who} indique t’avoir remboursé ${euros(share.amount)} pour « ${title} ».`,
@@ -404,7 +404,10 @@ export const myBasket = query({
 
     const rows: Row[] = [];
     // Dettes : ce que je dois (je ne suis pas l'acheteur) et ce qu'on me doit.
-    const iOwe: { shareId: Id<"shares">; to: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventId: Id<"events">; eventTitle: string }[] = [];
+    // forRecipient : je dois ma part au destinataire lui-même (il a acheté son
+    // cadeau ou reçoit la cagnotte). Lui ne voit pas cette dette : on ne la
+    // compense donc pas avec ce qu'il me doit par ailleurs.
+    const iOwe: { shareId: Id<"shares">; to: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventId: Id<"events">; eventTitle: string; forRecipient: boolean }[] = [];
     const owedToMe: { shareId: Id<"shares">; from: Row["buyer"]; amount: number; wishTitle: string; settled: boolean; eventId: Id<"events">; eventTitle: string }[] = [];
 
     for (const claimId of claimIds) {
@@ -413,6 +416,9 @@ export const myBasket = query({
       const wish = await ctx.db.get("wishes", claim.wishId);
       const event = await ctx.db.get("events", claim.eventId);
       if (!wish || !event) continue;
+      // Mon propre cadeau (je l'ai acheté moi-même, ou je reçois la cagnotte) :
+      // je ne dois voir ni qui participe, ni combien. Rien dans ma hotte.
+      if (wish.ownerId === userId) continue;
       const shares = await ctx.db
         .query("shares")
         .withIndex("by_claim", (q) => q.eq("claimId", claimId))
@@ -454,7 +460,7 @@ export const myBasket = query({
               eventTitle: event.title,
             });
           } else if (s.userId === userId) {
-            iOwe.push({ shareId: s._id, to: buyer, amount: s.amount, wishTitle: wish.title, settled: s.settled, eventId: event._id, eventTitle: event.title });
+            iOwe.push({ shareId: s._id, to: buyer, amount: s.amount, wishTitle: wish.title, settled: s.settled, eventId: event._id, eventTitle: event.title, forRecipient: claim.buyerId === wish.ownerId });
           }
         }
       }
@@ -464,7 +470,10 @@ export const myBasket = query({
     // l'autre s'annulent, on ne se fait pas de virements pour rien.
     const nets = new Map<string, number>();
     for (const d of owedToMe) if (!d.settled) nets.set(`${d.eventId}:${d.from._id}`, (nets.get(`${d.eventId}:${d.from._id}`) ?? 0) + d.amount);
-    for (const d of iOwe) if (!d.settled) nets.set(`${d.eventId}:${d.to._id}`, (nets.get(`${d.eventId}:${d.to._id}`) ?? 0) - d.amount);
+    for (const d of iOwe) {
+      const key = `${d.eventId}:${d.to._id}${d.forRecipient ? ":cadeau" : ""}`;
+      if (!d.settled) nets.set(key, (nets.get(key) ?? 0) - d.amount);
+    }
     const net = [...nets.values()].map(cents);
     return {
       rows,
