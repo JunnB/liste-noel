@@ -259,7 +259,8 @@ export const becomeBuyer = mutation({
     const target = buyerId ?? userId;
     if (claim.buyerId === target) return;
     const wish = await ctx.db.get("wishes", claim.wishId);
-    if (!wish || wish.ownerId === target) fail("Pas de triche !");
+    // Le destinataire peut être l'acheteur : il a acheté lui-même ce qu'il voulait.
+    if (!wish || wish.ownerId === userId) fail("Pas de triche !");
     if (!(await membership(ctx, claim.eventId, target))) fail("Cette personne ne fait pas partie de ce Noël.");
     if (claim.mode === "solo") {
       // Je paie tout, mais quelqu'un d'autre l'achète : je lui devrai le prix.
