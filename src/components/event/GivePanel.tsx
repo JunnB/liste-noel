@@ -19,7 +19,7 @@ type EventData = NonNullable<FunctionReturnType<typeof api.events.get>>;
 type Person = EventData["people"][number];
 
 /** Ceux qui peuvent acheter un cadeau commun pour la personne affichée (pas elle, pas les enfants). */
-const BuyersContext = createContext<Person[]>([]);
+const BuyersContext = createContext<{ people: Person[]; recipientId?: Id<"users"> }>({ people: [] });
 type TheirList = NonNullable<FunctionReturnType<typeof api.wishes.theirList>>;
 type Item = TheirList["items"][number];
 
@@ -99,7 +99,7 @@ export function GivePanel({
       </div>
       <AnimatePresence mode="wait">
         <motion.div key={current._id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8, pointerEvents: "none", transition: { duration: 0.15 } }} transition={{ duration: 0.3 }}>
-          <BuyersContext.Provider value={event.people.filter((p) => !p.isChild && p._id !== current._id)}>
+          <BuyersContext.Provider value={{ people: event.people.filter((p) => !p.isChild), recipientId: current._id }}>
             <TheirListView eventId={event._id} person={current} />
           </BuyersContext.Provider>
         </motion.div>
@@ -352,7 +352,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
   const setPurchased = useMutation(api.claims.setPurchased);
   const leave = useMutation(api.claims.leave);
   const becomeBuyer = useMutation(api.claims.becomeBuyer);
-  const buyers = useContext(BuyersContext);
+  const { people: buyers, recipientId } = useContext(BuyersContext);
   const [choosing, setChoosing] = useState(false);
   const toast = useToast();
 
@@ -411,7 +411,7 @@ function ClaimArea({ item, onGive, priority = false }: { item: Item; onGive: (mo
             .map((p) => (
               <li key={p._id}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => chooseBuyer(p._id)}>
-                  <Avatar person={p} size={20} /> {p.isMe ? "Moi" : p.name}
+                  <Avatar person={p} size={20} /> {p.isMe ? "Moi" : p._id === recipientId ? `${p.name} (le destinataire)` : p.name}
                 </button>
               </li>
             ))}

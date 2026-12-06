@@ -259,7 +259,8 @@ export const becomeBuyer = mutation({
     const target = buyerId ?? userId;
     if (claim.buyerId === target) return;
     const wish = await ctx.db.get("wishes", claim.wishId);
-    if (!wish || wish.ownerId === target) fail("Pas de triche !");
+    // Le destinataire peut être l'acheteur : il a acheté lui-même ce qu'il voulait.
+    if (!wish || wish.ownerId === userId) fail("Pas de triche !");
     if (!(await membership(ctx, claim.eventId, target))) fail("Cette personne ne fait pas partie de ce Noël.");
     if (claim.mode === "solo") {
       // Je paie tout, mais quelqu'un d'autre l'achète : je lui devrai le prix.
@@ -459,7 +460,12 @@ export const myBasket = query({
       }
     }
     rows.sort((a, b) => a.event.date - b.event.date || Number(a.purchased) - Number(b.purchased) || a.recipient.name.localeCompare(b.recipient.name));
-    const sum = (xs: { amount: number; settled: boolean }[]) => cents(xs.filter((x) => !x.settled).reduce((t, x) => t + x.amount, 0));
+    // Solde net par Noël et par personne : 50 € dans un sens et 50 € dans
+    // l'autre s'annulent, on ne se fait pas de virements pour rien.
+    const nets = new Map<string, number>();
+    for (const d of owedToMe) if (!d.settled) nets.set(`${d.eventId}:${d.from._id}`, (nets.get(`${d.eventId}:${d.from._id}`) ?? 0) + d.amount);
+    for (const d of iOwe) if (!d.settled) nets.set(`${d.eventId}:${d.to._id}`, (nets.get(`${d.eventId}:${d.to._id}`) ?? 0) - d.amount);
+    const net = [...nets.values()].map(cents);
     return {
       rows,
       iOwe,
@@ -467,8 +473,8 @@ export const myBasket = query({
       totals: {
         budget: cents(rows.reduce((t, r) => t + r.myAmount, 0)),
         toBuy: rows.filter((r) => r.isBuyer && !r.purchased).length,
-        iOwe: sum(iOwe),
-        owedToMe: sum(owedToMe),
+        iOwe: cents(net.filter((n) => n < 0).reduce((t, n) => t - n, 0)),
+        owedToMe: cents(net.filter((n) => n > 0).reduce((t, n) => t + n, 0)),
       },
     };
   },
